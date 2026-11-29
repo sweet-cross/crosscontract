@@ -204,6 +204,7 @@ class TestCastColumn:
             ("number", ["a", 2], ValueError),
             ("integer", pd.to_datetime(["2030-01-01"]), TypeError),
             ("number", pd.to_datetime(["2030-01-01"]).tz_localize("UTC"), TypeError),
+            ("integer", pd.to_timedelta(["1 days"]), TypeError),
             ("boolean", ["a", 2], TypeError),
             ("unsupported", ["a", 2], ValueError),
         ],
