@@ -187,6 +187,11 @@ class TestStringFieldValues:
                 ["2030", "x"],
                 id="numpy_int_in_object",
             ),
+            pytest.param(
+                pd.Series([np.float32(2040.0), "x"], dtype=object),
+                ["2040", "x"],
+                id="numpy_float_in_object",
+            ),
         ],
     )
     def test_strings_and_whole_numbers_are_accepted(

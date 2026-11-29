@@ -100,8 +100,8 @@ class StringFieldConverter(BaseFieldConverter[StringField]):
     def _whole_number_to_string(value: Any) -> Any:
         """Convert a whole number to its integer string form.
 
-        Integers (Python and NumPy) and floats without a fractional part become
-        their integer form, e.g. `2030` and `2040.0` become `"2030"` and
+        Integers and floats without a fractional part, Python and NumPy alike,
+        become their integer form, e.g. `2030` and `2040.0` become `"2030"` and
         `"2040"`. Any other value, booleans included, is returned unchanged.
 
         Args:
@@ -114,7 +114,7 @@ class StringFieldConverter(BaseFieldConverter[StringField]):
             return value
         if isinstance(value, (int, np.integer)):
             return str(int(value))
-        if isinstance(value, float) and value.is_integer():
+        if isinstance(value, (float, np.floating)) and value.is_integer():
             return str(int(value))
         return value
 
