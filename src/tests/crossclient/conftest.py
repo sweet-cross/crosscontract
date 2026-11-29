@@ -27,12 +27,14 @@ def login_url():
 def client() -> Iterator[CrossClient]:
     """Fixture to provide a fresh (unauthenticated) client.
 
-    The token is cleared on teardown, so closing the client at interpreter exit
-    sends no logout to the unmocked test server.
+    Yields:
+        CrossClient: A client against the test server, with login patched out.
     """
     with patch("crosscontract.crossclient.crossclient.CrossClient.authenticate"):
         c = CrossClient(USERNAME, PASSWORD, BASE_URL)
     yield c
+    # Without a token, closing the client at interpreter exit sends no logout to
+    # the unmocked test server.
     c._token = None
 
 

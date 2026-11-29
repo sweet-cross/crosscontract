@@ -11,6 +11,30 @@ DEFAULT_URL = "https://backend.sweet-cross.ch"
 
 
 class CrossClient:
+    """HTTP client for the CROSS platform that logs in on construction.
+
+    The client logs in when it is created, logs in again when its session expires,
+    and logs out when it is closed. Use it as a context manager, or call `close()`
+    when done. Contracts are reached through `contracts`, submission contracts
+    through `submissions`.
+
+    Examples:
+        ```python
+        from crosscontract import CrossClient
+        from crosscontract.exceptions import AuthenticationError
+
+        try:
+            with CrossClient("user@example.com", "secret") as client:
+                resource = client.contracts.get("my_contract")
+        except AuthenticationError as exc:
+            # The message lists what to check and the server's raw response.
+            print(exc.message)
+        ```
+
+        An empty or `None` username or password raises `ValueError` before any
+        request is sent.
+    """
+
     def __init__(
         self,
         username: str,
@@ -95,7 +119,7 @@ class CrossClient:
             return
         if self._token:
             try:
-                self._client.post("/user/auth/logout")
+                self._client.post("/user/auth/logout", timeout=5.0)
             except Exception:
                 pass
         self._client.close()
@@ -151,7 +175,7 @@ class CrossClient:
             )
             raise AuthenticationError(message) from exc
 
-        if response.is_error:
+        if not response.is_success:
             status = response.status_code
             try:
                 detail = response.json().get("detail")
@@ -202,6 +226,11 @@ class CrossClient:
 
         Returns:
             httpx.Response: The response from the server.
+
+        Raises:
+            RuntimeError: If the client is closed.
+            AuthenticationError: If the login, or a new login after an expired
+                session, fails.
         """
         if self._is_closed:
             raise RuntimeError(
