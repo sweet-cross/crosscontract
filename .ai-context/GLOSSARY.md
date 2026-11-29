@@ -137,6 +137,12 @@ so what it means here is recorded alongside it as a label.
 _Avoid_: task, validator, constraint (a constraint is declared on a **Schema** field; the
 check is the rule derived from it)
 
+**Check description**:
+The plain-English sentence a failure report gives for a failed **Check**, read from the
+string that identifies the check; where none is known, that string itself.
+_Avoid_: error message (ambiguous with the identifying string and the exception's own
+message)
+
 **Base check**:
 A **Check** performing one operation, whatever it is about — jointly unique columns,
 membership in a set, absence of nulls, a foreign key. Base checks carry no domain meaning

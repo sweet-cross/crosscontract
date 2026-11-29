@@ -100,8 +100,26 @@ Pandera puts exactly one string per check into `failure_cases`: the `error` if o
 the check's name otherwise. There is no room for a human message *and* a machine-readable
 tag, so `failure_message()` carries the identification, and `SchemaValidationError` parses
 the columns back out of it to collapse a violation into one row. That coupling is
-acknowledged rather than liked — see
-[validation-reporting.md](../prds/validation-reporting.md).
+acknowledged rather than liked: the report parser depends on the exact wording of every
+`failure_message()`, so the two change together.
+
+> **Amended 2026-11-29.** A failure report now also gives each failed check a **Check
+> description**, a plain-English sentence for submitters. It does not compete with the
+> identifier for pandera's one string: `describe_check` derives it from the `check` string
+> when the report is parsed, and falls back to that string when no description is known.
+> The `check` string stays the stable identifier.
+>
+> Attaching a description when the check is built was rejected. `error=` would replace
+> the identifier, `description=` never reaches `failure_cases`, and pandera adds checks
+> of its own (dtype, nullability, uniqueness, column presence) that no derivation in this
+> package builds, so a mapping from the check string was needed either way.
+>
+> The consequence is a rule for every new check: its string must identify it and carry its
+> values, which for a pandera check means a `name` in pandera's `name(args)` form. A bare
+> lambda reports as `<lambda>`, which identifies nothing and cannot be described. A new
+> check also gets a description rule; without one it reaches users as its raw string. The
+> key checks' descriptions read the `label` set at **Derivation** and the closing phrase of
+> each `failure_message()`, adding a third party to the coupling above.
 
 ## Consequences
 
