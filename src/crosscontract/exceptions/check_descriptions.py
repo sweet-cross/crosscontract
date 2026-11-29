@@ -132,7 +132,7 @@ def describe_check(check: str) -> str:
     """Return a plain-English description of a pandera check string.
 
     The description depends only on the check string. A string with no known
-    description is returned unchanged.
+    description, and a value that is not a string, is returned unchanged.
 
     Args:
         check (str): The `check` value of a pandera failure case.
@@ -141,6 +141,9 @@ def describe_check(check: str) -> str:
         str: The description with the check's actual values filled in, or `check`
         itself when no description is known.
     """
+    # pandera always reports a string, but a stray value must not break the report
+    if not isinstance(check, str):
+        return check
     if check in _FIXED_DESCRIPTIONS:
         return _FIXED_DESCRIPTIONS[check]
     for pattern, describe in _PATTERN_DESCRIPTIONS:

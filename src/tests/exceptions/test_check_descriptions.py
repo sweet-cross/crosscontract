@@ -182,6 +182,11 @@ class TestDescribeCheck:
         """A check with no known description falls back to its raw string."""
         assert describe_check(check) == check
 
+    @pytest.mark.parametrize("check", [None, float("nan"), 3, ["a", "b"]])
+    def test_non_string_check_is_returned_unchanged(self, check: Any) -> None:
+        """A value that is not a string falls back to itself instead of raising."""
+        assert describe_check(check) is check
+
     def test_is_not_exported_from_the_exceptions_package(self) -> None:
         """`describe_check` stays out of `crosscontract.exceptions.__all__`."""
         assert "describe_check" not in exceptions.__all__
