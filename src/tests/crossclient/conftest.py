@@ -33,9 +33,9 @@ def client() -> Iterator[CrossClient]:
     with patch("crosscontract.crossclient.crossclient.CrossClient.authenticate"):
         c = CrossClient(USERNAME, PASSWORD, BASE_URL)
     yield c
-    # Without a token, closing the client at interpreter exit sends no logout to
-    # the unmocked test server.
+    # Clear the token first, so closing sends no logout to the unmocked test server.
     c._token = None
+    c.close()
 
 
 @pytest.fixture
