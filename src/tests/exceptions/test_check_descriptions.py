@@ -35,6 +35,52 @@ def _validation_error(
     return exc_info.value
 
 
+DUPLICATE = "must have unique values."
+NULL = "contain null values."
+EXISTS = "contain values that are among the provided values."
+MISSING_REF = "contain values that do not exist in the referenced values."
+
+
+def _check(columns: str, label: str, closing: str) -> str:
+    """Write a key check string the way our key checks report it."""
+    return f"Columns '{columns}' in check '{label}' {closing}"
+
+
+def _rows_ending_with(
+    schema: dict[str, Any], df: pd.DataFrame, closing: str, **kwargs: Any
+) -> list[dict[str, Any]]:
+    """Validate `df` and return the failure rows whose check ends with `closing`."""
+    with pytest.raises(SchemaValidationError) as exc_info:
+        TableSchema.model_validate(schema).validate_dataframe(df, **kwargs)
+    rows = [r for r in exc_info.value.to_list() if r["check"].endswith(closing)]
+    assert rows, f"no failure row ends with {closing!r}"
+    return rows
+
+
+@pytest.fixture
+def key_schema() -> dict[str, Any]:
+    """Provide a schema with a composite primary key and a foreign key.
+
+    Returns:
+        dict[str, Any]: A table schema dict keyed on `region` and `year`, with a
+            foreign key from `country` to another contract.
+    """
+    return {
+        "fields": [
+            {"name": "region", "type": "string"},
+            {"name": "year", "type": "string"},
+            {"name": "country", "type": "string"},
+        ],
+        "primaryKey": ["region", "year"],
+        "foreignKeys": [
+            {
+                "fields": ["country"],
+                "reference": {"resource": "countries", "fields": ["id"]},
+            }
+        ],
+    }
+
+
 class TestDescribeCheck:
     """Tests for `describe_check`."""
 
@@ -188,3 +234,149 @@ class TestCheckDescriptionOnRows:
         for row in rows:
             assert row["check_description"] == describe_check(row["check"])
         assert {row["target"] for row in rows} == {"t1", "t2"}
+
+
+class TestKeyCheckDescriptionsFromRealValidation:
+    """Key violations produced by real validation are described."""
+
+    def test_duplicate_primary_key_names_its_columns(
+        self, key_schema: dict[str, Any]
+    ) -> None:
+        """A duplicated key gets a description naming both key columns."""
+        df = pd.DataFrame(
+            {
+                "region": ["a", "a", "b"],
+                "year": ["1", "1", "1"],
+                "country": ["CH", "CH", "CH"],
+            }
+        )
+
+        rows = _rows_ending_with(
+            key_schema,
+            df,
+            DUPLICATE,
+            primary_key_values=[],
+            foreign_key_values={("country",): [("CH",)]},
+        )
+
+        for row in rows:
+            assert row["check"].startswith("Columns 'region, year' in check")
+            assert row["check_description"] != row["check"]
+            assert "region" in row["check_description"]
+            assert "year" in row["check_description"]
+
+    def test_empty_primary_key_names_its_columns(
+        self, key_schema: dict[str, Any]
+    ) -> None:
+        """An empty key column gets a description naming the key columns."""
+        df = pd.DataFrame(
+            {
+                "region": ["a", None],
+                "year": ["1", "1"],
+                "country": ["CH", "CH"],
+            }
+        )
+
+        rows = _rows_ending_with(key_schema, df, NULL, primary_key_values=[])
+
+        assert rows[0]["check_description"] != rows[0]["check"]
+        assert "region" in rows[0]["check_description"]
+        assert "year" in rows[0]["check_description"]
+
+    def test_existing_primary_key_names_its_columns(
+        self, key_schema: dict[str, Any]
+    ) -> None:
+        """A key that already exists gets a description naming the key columns."""
+        df = pd.DataFrame(
+            {"region": ["a", "b"], "year": ["1", "1"], "country": ["CH", "CH"]}
+        )
+
+        rows = _rows_ending_with(
+            key_schema, df, EXISTS, primary_key_values=[("a", "1")]
+        )
+
+        assert rows[0]["check_description"] != rows[0]["check"]
+        assert "region" in rows[0]["check_description"]
+        assert "year" in rows[0]["check_description"]
+
+    def test_missing_reference_names_its_column(
+        self, key_schema: dict[str, Any]
+    ) -> None:
+        """A reference to a missing entry gets a description naming the column."""
+        df = pd.DataFrame(
+            {"region": ["a", "b"], "year": ["1", "1"], "country": ["CH", "XX"]}
+        )
+
+        rows = _rows_ending_with(
+            key_schema,
+            df,
+            MISSING_REF,
+            foreign_key_values={("country",): [("CH",)]},
+        )
+
+        assert rows[0]["check_description"] != rows[0]["check"]
+        assert "country" in rows[0]["check_description"]
+
+
+class TestKeyCheckDescriptionMatching:
+    """`describe_check` matches key checks on label and closing phrase."""
+
+    @pytest.mark.parametrize(
+        ("label", "closing"),
+        [
+            ("primary key", DUPLICATE),
+            ("primary key", NULL),
+            ("primary key", EXISTS),
+            ("foreign key", MISSING_REF),
+        ],
+    )
+    def test_single_column_is_named(self, label: str, closing: str) -> None:
+        """The column from the message appears in the description."""
+        check = _check("country_id", label, closing)
+
+        description = describe_check(check)
+
+        assert description != check
+        assert "country_id" in description
+
+    def test_composite_columns_are_all_named(self) -> None:
+        """Every column of a composite key appears in the description."""
+        description = describe_check(_check("region, year", "primary key", DUPLICATE))
+
+        assert "region" in description
+        assert "year" in description
+
+    @pytest.mark.parametrize(
+        "check",
+        [
+            _check("id", "other label", DUPLICATE),
+            _check("id", "other label", NULL),
+            _check("id", "other label", EXISTS),
+            _check("id", "other label", MISSING_REF),
+            _check("id", "foreign key", DUPLICATE),
+            _check("id", "primary key", MISSING_REF),
+            _check("id", "dimension hierarchy", "contain invalid hierarchies."),
+            _check("id", "dimension granularity", "report a member and a descendant."),
+        ],
+    )
+    def test_other_label_or_phrase_falls_back_to_raw_string(self, check: str) -> None:
+        """Unrecognised label/phrase pairs and dimension checks stay raw."""
+        assert describe_check(check) == check
+
+
+class TestListLengthDescriptions:
+    """`describe_check` describes the named list-length checks."""
+
+    @pytest.mark.parametrize(
+        ("check", "limit"),
+        [
+            ("list_length_at_least(2)", "2"),
+            ("list_length_at_most(10)", "10"),
+        ],
+    )
+    def test_list_length_names_its_limit(self, check: str, limit: str) -> None:
+        """The description is prose that carries the limit."""
+        description = describe_check(check)
+
+        assert description != check
+        assert limit in description
