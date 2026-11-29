@@ -47,6 +47,11 @@ sits in the schema check, not in the Excel reader.
 - **Excel date cells in a `string` field are rejected**, and so are date-formatted
   headers of a wide sheet, which the reader melts into a `string` field. The provider
   delivers them as text, in the format the target parses.
+- **The rule applies to validation, not to extraction.** Targets are still extracted
+  from the bundle as delivered (ADR 0007), and `Target.filters` match the delivered
+  value's string form. A `2000.0` in a `float64` bundle column passes the bundle check as
+  `"2000"`, but a target filter must still read `"2000.0"`. Whether extraction should
+  run on the coerced bundle instead is an open question (#152).
 - **It is a breaking change.** Data that passed before — datetimes or booleans put into a
   `string` field — now fails, wherever it is validated.
 - **Coercion is set per column, not on the schema.** Every other field type still coerces
