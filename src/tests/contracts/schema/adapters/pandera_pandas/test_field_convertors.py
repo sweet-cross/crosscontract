@@ -202,6 +202,11 @@ class TestStringFieldValues:
                 id="timestamp",
             ),
             pytest.param(
+                pd.Series([pd.Timestamp("2030-01-01"), None], dtype=object),
+                {0},
+                id="timestamp_next_to_null",
+            ),
+            pytest.param(
                 pd.to_datetime(["2030-01-01", "2031-01-01"]),
                 {0, 1},
                 id="datetime64",

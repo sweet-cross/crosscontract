@@ -83,7 +83,7 @@ class StringFieldConverter(BaseFieldConverter[StringField]):
 
         checks.append(
             pa.Check(
-                lambda v: pd.isna(v) or isinstance(v, str),
+                lambda v: isinstance(v, str),
                 element_wise=True,
                 name="is_string",
             )
