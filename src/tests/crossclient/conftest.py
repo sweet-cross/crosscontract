@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from unittest.mock import patch
 
 import pytest
@@ -23,10 +24,18 @@ def login_url():
 
 
 @pytest.fixture
-def client():
-    """Fixture to provide a fresh (unauthenticated) client."""
+def client() -> Iterator[CrossClient]:
+    """Fixture to provide a fresh (unauthenticated) client.
+
+    Yields:
+        CrossClient: A client against the test server, with login patched out.
+    """
     with patch("crosscontract.crossclient.crossclient.CrossClient.authenticate"):
-        return CrossClient(USERNAME, PASSWORD, BASE_URL)
+        c = CrossClient(USERNAME, PASSWORD, BASE_URL)
+    yield c
+    # Clear the token first, so closing sends no logout to the unmocked test server.
+    c._token = None
+    c.close()
 
 
 @pytest.fixture

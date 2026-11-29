@@ -1,6 +1,6 @@
 [project]
 name = "crosscontract"
-version = "0.39.0"
+version = "0.40.0"
 description = "Provides data contracts with frictionless schemas and client to interact with CROSS data platform.   "
 readme = "README.md"
 requires-python = ">=3.11"
@@ -60,6 +60,14 @@ allow_zero_version = true
 version_toml = ["pyproject.toml:project.version"]
 version_variables = ["src/crosscontract/__init__.py:__version__"]
 commit_message = "{version}\n\n[skip release]"
+# Update the project's own version in uv.lock and stage it, so it lands in the
+# version commit. The PSR GitHub Action runs in a Docker container without uv,
+# hence the pinned install. No build here: packages are built from the tag.
+build_command = """
+    python -m pip install "uv==0.13.5"
+    uv lock --upgrade-package "$PACKAGE_NAME"
+    git add uv.lock
+"""
 
 # PSR v8+ uses release groups. Override the default "main" group (which would
 # otherwise match the `(main|master)` regex) so the release branch is `dev`.

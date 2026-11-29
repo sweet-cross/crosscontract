@@ -15,7 +15,7 @@ This repo uses a two-branch flow:
 - **`dev`** — integration branch and the GitHub default branch. Versioning happens here: every push runs [`python-semantic-release`](https://python-semantic-release.readthedocs.io/), which inspects conventional-commit messages and creates a `vX.Y.Z` tag if a release is warranted.
 
 ```
-feature/xyz ──(squash)──▶ dev ──(fast-forward)──▶ main
+feature/xyz ──(squash)──▶ dev ──(merge)──▶ main
                           │                       │
                        version tag             publish + docs
 ```
@@ -42,7 +42,7 @@ Hotfixes follow the same path as features: branch off `dev`, PR into `dev`, squa
 
 1. Open a PR from `dev` into `main`.
 2. CI runs the test suite as a final gate.
-3. **Fast-forward merge** (no merge commit, no squash). This carries over all dev commits and tags as-is.
+3. **Merge commit** (no squash, no rebase). This carries over all dev commits and tags as-is.
 4. On push to `main`, `Release Main Branch` runs tests, then enters the `pypi` environment, which **pauses for manual approval**.
 5. After approval, the package is built from the latest tag and published to PyPI; docs deploy at the same ref.
 

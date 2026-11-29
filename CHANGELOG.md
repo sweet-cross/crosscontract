@@ -1,5 +1,54 @@
 # CHANGELOG
 
+## v0.40.0 (2026-11-29)
+
+### Bug fixes
+
+
+- **clear login errors and logout on close in CrossClient** ([`61d535c`](https://github.com/sweet-cross/crosscontract/commit/61d535c826b486b17d9ad17e2be47d630df744ad))
+
+  ## Summary Until now, a failed login surfaced only as `httpx.HTTPStatusError`, without the server's `detail`, so users couldn't tell what to fix. The server deliberately returns one `LOGIN_BAD_CREDENTIALS` for an unknown user, a wrong password and an inactive account. So the new error doesn't guess which one happened: it lists what to check, shows the server URL, and includes the raw status and `detail` for bug reports. The backend now allows several logins per user, so `close()` now logs out instead of leaving logins open until they expire. This covers points 1 and 2 of #159. It also stops `uv.lock` from drifting after each semantic-release version bump.
+
+  ## Changes
+  - **Credentials checked up front:** `CrossClient.__init__` raises `ValueError` for an empty or `None` username or password, before any request is sent. This also covers clients created by `CrossReader` and `CrossSubmitter`.
+  - **Login errors:** `authenticate()` raises `AuthenticationError` instead of `HTTPStatusError` for any response that isn't a success, redirects included. The message lists what to check for the case:
+  - `LOGIN_BAD_CREDENTIALS`: credentials, that the account is active, and the server URL.
+    - `LOGIN_USER_NOT_VERIFIED`: verify the account.
+    - `5xx`: a server problem, not the credentials.
+    - Anything else (including `3xx` and `404`): the server URL.
+
+  Every message ends with a "Technical details" line holding the raw status and `detail`. The server line reads "the URL of the server is correct (should be correct if not manually changed): <base_url>" and names no other environment.
+  - **Unreachable server:** an `httpx.TransportError` during login is re-raised as `AuthenticationError` with `status_code=None`, chained to the original error.
+  - **Re-login:** a failed re-login in `request()` raises the same error.
+  - **Logout on close:** `close()` sends `POST /user/auth/logout` best-effort, with a 5 s timeout, and only if a token was obtained. It bypasses `request()`, so a `401` on logout can't trigger a re-login. Calling `close()` on an already closed client does nothing, so `__exit__`, `atexit` and `__del__` send at most one logout.
+  - **Docs:** `CrossClient` gets a class docstring with an example: `with` usage, catching `AuthenticationError`, and the `ValueError` for empty credentials. `request()` gets a `Raises:` section.
+  - **Release tooling:** a semantic-release `build_command` in `pyproject.toml` installs a pinned `uv` in the release action's container, runs `uv lock --upgrade-package "$PACKAGE_NAME"`, and stages `uv.lock`, so the version commit carries the new version in the lock file too. It doesn't build anything; packages are still built from the tag.
+  - **Lock file:** `uv.lock` is synced to the current package version (0.39.0).
+
+  ## Testing
+  - New respx-mocked tests in `src/tests/crossclient/test_crossclient.py`, grouped as `TestCredentialCheck`, `TestLoginErrorMessages` and `TestLogoutOnClose`:
+    - Empty or `None` credentials raise before any request.
+    - The exact bad-credentials message.
+  - The not-verified, redirect, `404`, `5xx` and unknown-code cases: the checks listed, and whether the server line appears.
+  - An unreachable server: `status_code=None` and the chained httpx error.
+    - The logout is sent once and carries the bearer token.
+    - A failing logout (error status or transport error) doesn't raise.
+    - No logout is sent without a token.
+  - The existing test that expected `HTTPStatusError` now expects `AuthenticationError`.
+  - The `client` fixture clears the token on teardown, so the test run sends no logout to the unmocked test server when it exits.
+  - The author reported the test suite and mypy green on the final client code. Pre-commit (ruff, ruff-format) passed on every commit.
+  - The `build_command` can't be tested locally. It will first run on the next release on `dev`.
+
+  ## Notes for reviewer
+  - **Breaking:** code that catches `httpx.HTTPStatusError` from a login must catch `crosscontract.exceptions.AuthenticationError` instead.
+  - **Release tooling:** `build_command` uses `pip` to install `uv`, because the semantic-release GitHub Action runs in a Docker container without uv. `uv==0.13.5` is pinned inside a TOML string, so Dependabot won't update it. Check that the next version commit on `dev` includes `uv.lock`.
+  - **Not in this PR:** #159 point 3, refreshing an expired token that gets a `403`. It needs checking against a real expired token first.
+  - **Not checked against the backend:** the redirect and `404` handling for a wrong `base_url`, and the logout endpoint's response codes, come from the issue and are only mocked here.
+
+  <!-- described-head: c95e3616a04823cfeeb83b78c77698b744e5ca9d -->
+
+
+
 ## v0.39.0 (2026-11-29)
 
 ### Features

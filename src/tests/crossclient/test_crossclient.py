@@ -5,9 +5,15 @@ import pytest
 import respx
 
 from crosscontract import CrossClient
+from crosscontract.exceptions import AuthenticationError
 
 # Mock Data
 TEST_ENDPOINT = "https://api.example.com/data"
+LOGOUT_URL = "https://api.example.com/user/auth/logout"
+SERVER_LINE = (
+    "the URL of the server is correct (should be correct if not manually "
+    "changed): https://api.example.com"
+)
 
 
 @respx.mock
@@ -39,7 +45,7 @@ def test_authentication_failure_raises_error(client: CrossClient, login_url):
         return_value=httpx.Response(401, json={"detail": "Invalid credentials"})
     )
 
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(AuthenticationError):
         client.get("/data")
 
 
@@ -136,3 +142,150 @@ def test_del_swallows_exception_from_close():
         with patch.object(c, "close", side_effect=RuntimeError("boom")):
             # Should not raise
             c.__del__()
+
+
+class TestCredentialCheck:
+    @pytest.mark.parametrize(
+        ("username", "password"),
+        [("", "pass"), ("user", None)],
+        ids=["empty_username", "none_password"],
+    )
+    @respx.mock
+    def test_empty_credentials_raise_before_any_request(
+        self, username: str | None, password: str | None
+    ) -> None:
+        """An empty or None credential raises ValueError before any request."""
+        with pytest.raises(ValueError):
+            CrossClient(username, password, "https://api.example.com")
+        assert respx.calls.call_count == 0
+
+
+class TestLoginErrorMessages:
+    @respx.mock
+    def test_bad_credentials_message(self, client: CrossClient, login_url: str) -> None:
+        """A bad-credentials login shows the full bad-credentials message."""
+        respx.post(login_url).mock(
+            return_value=httpx.Response(400, json={"detail": "LOGIN_BAD_CREDENTIALS"})
+        )
+        with pytest.raises(AuthenticationError) as exc_info:
+            client.authenticate()
+
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.message == (
+            "Login failed. Please check that:\n"
+            "  - your username/email and password are correct\n"
+            "  - your account is active\n"
+            f"  - {SERVER_LINE}\n"
+            "Technical details (please include them when reporting this problem):\n"
+            "  HTTP 400, LOGIN_BAD_CREDENTIALS"
+        )
+
+    @pytest.mark.parametrize(
+        ("response", "expected", "server_line"),
+        [
+            (
+                httpx.Response(400, json={"detail": "LOGIN_USER_NOT_VERIFIED"}),
+                ["your account is verified", "HTTP 400, LOGIN_USER_NOT_VERIFIED"],
+                False,
+            ),
+            (
+                httpx.Response(302, headers={"location": "https://elsewhere.example"}),
+                ["HTTP 302"],
+                True,
+            ),
+            (httpx.Response(404), ["HTTP 404"], True),
+            (
+                httpx.Response(500, json={"detail": "boom"}),
+                ["internal error", "try again later", "HTTP 500, boom"],
+                False,
+            ),
+            (
+                httpx.Response(418, json={"detail": "SOMETHING_NEW"}),
+                ["HTTP 418, SOMETHING_NEW"],
+                True,
+            ),
+        ],
+        ids=["not_verified", "redirect", "404", "5xx", "unknown_code"],
+    )
+    @respx.mock
+    def test_login_failure_messages(
+        self,
+        client: CrossClient,
+        login_url: str,
+        response: httpx.Response,
+        expected: list[str],
+        server_line: bool,
+    ) -> None:
+        """Each failure case lists its checks and the raw status and detail."""
+        respx.post(login_url).mock(return_value=response)
+        with pytest.raises(AuthenticationError) as exc_info:
+            client.authenticate()
+
+        message = exc_info.value.message
+        assert exc_info.value.status_code == response.status_code
+        assert message.startswith("Login failed.")
+        assert "Technical details (please include them" in message
+        for text in expected:
+            assert text in message
+        assert (SERVER_LINE in message) is server_line
+
+    @respx.mock
+    def test_transport_failure_raises_authentication_error(
+        self, client: CrossClient, login_url: str
+    ) -> None:
+        """An unreachable server raises AuthenticationError from the httpx error."""
+        respx.post(login_url).mock(side_effect=httpx.ConnectError("refused"))
+        with pytest.raises(AuthenticationError) as exc_info:
+            client.authenticate()
+
+        assert exc_info.value.status_code is None
+        assert isinstance(exc_info.value.__cause__, httpx.ConnectError)
+        assert SERVER_LINE in exc_info.value.message
+        assert "your network connection works" in exc_info.value.message
+        assert "ConnectError: refused" in exc_info.value.message
+
+
+class TestLogoutOnClose:
+    @respx.mock
+    def test_close_logs_out_once_with_token(self, auth_client: CrossClient) -> None:
+        """close() logs out once with the bearer token; later calls send nothing."""
+        logout = respx.post(LOGOUT_URL).mock(return_value=httpx.Response(204))
+
+        auth_client.close()
+        auth_client.close()
+        auth_client.__del__()
+
+        assert logout.call_count == 1
+        assert logout.calls.last.request.headers["Authorization"] == "Bearer token_123"
+        assert auth_client._client.is_closed
+        assert auth_client._is_closed
+
+    @pytest.mark.parametrize(
+        "mock_kwargs",
+        [
+            {"return_value": httpx.Response(500)},
+            {"side_effect": httpx.ConnectError("refused")},
+        ],
+        ids=["error_status", "transport_error"],
+    )
+    @respx.mock
+    def test_failing_logout_does_not_raise(
+        self, auth_client: CrossClient, mock_kwargs: dict[str, object]
+    ) -> None:
+        """A logout that fails still closes the client without raising."""
+        logout = respx.post(LOGOUT_URL).mock(**mock_kwargs)
+
+        auth_client.close()
+
+        assert logout.call_count == 1
+        assert auth_client._client.is_closed
+
+    @respx.mock
+    def test_close_without_token_sends_no_logout(self, client: CrossClient) -> None:
+        """A client that never logged in sends no logout."""
+        logout = respx.post(LOGOUT_URL).mock(return_value=httpx.Response(204))
+
+        client.close()
+
+        assert logout.call_count == 0
+        assert client._client.is_closed
