@@ -163,17 +163,24 @@ def cast_column(
             or if the column holds values that cannot be parsed as the
             requested type.
         TypeError: If the column cannot be converted to the specified type,
-            including a datetime column cast to `"integer"` or `"number"`.
+            including a datetime or timedelta column cast to `"integer"` or
+            `"number"`.
     """
+    if to_type == "datetime":
+        raise ValueError("Use `parse_datetime_column` to parse a column as datetime.")
+
     result = df.copy()
+    column = result[column_name]
+    if to_type in ("integer", "number") and (
+        pd.api.types.is_datetime64_any_dtype(column)
+        or pd.api.types.is_timedelta64_dtype(column)
+    ):
+        raise TypeError(
+            f"Column '{column_name}' holds {column.dtype} values, which cannot be "
+            f"cast to {to_type}."
+        )
+
     match to_type:
-        case "integer" | "number" if pd.api.types.is_datetime64_any_dtype(
-            result[column_name]
-        ):
-            raise TypeError(
-                f"Column '{column_name}' holds datetimes, which cannot be cast "
-                f"to {to_type}."
-            )
         case "integer":
             result[column_name] = pd.to_numeric(
                 result[column_name], errors="raise"
@@ -186,10 +193,6 @@ def cast_column(
             result[column_name] = result[column_name].astype("string")
         case "boolean":
             result[column_name] = result[column_name].astype("boolean")
-        case "datetime":
-            raise ValueError(
-                "Use `parse_datetime_column` to parse a column as datetime."
-            )
         case _:
             raise ValueError(f"Unsupported type: {to_type}")
     return result
@@ -241,7 +244,8 @@ class CastColumn(BaseTransformation):
             ValueError: If the column holds values that cannot be parsed as the
                 requested type.
             TypeError: If the column cannot be converted to the specified type,
-                including a datetime column cast to `"integer"` or `"number"`.
+                including a datetime or timedelta column cast to `"integer"` or
+                `"number"`.
         """
         return cast_column(df, self.column_name, self.to_type)
 

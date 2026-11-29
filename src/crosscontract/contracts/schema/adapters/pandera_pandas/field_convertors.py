@@ -81,14 +81,6 @@ class StringFieldConverter(BaseFieldConverter[StringField]):
     def get_checks(self) -> list[pa.Check]:
         checks = super().get_checks()
 
-        checks.append(
-            pa.Check(
-                lambda v: isinstance(v, str),
-                element_wise=True,
-                name="is_string",
-            )
-        )
-
         if self.field.constraints.pattern is not None:
             # str_matches anchors the start only; the group and `$` anchor the
             # end, because Frictionless patterns follow XML Schema regex syntax
@@ -156,8 +148,8 @@ class StringFieldConverter(BaseFieldConverter[StringField]):
             dict[str, Any]: The keyword arguments for `pa.Column`.
         """
         kwargs = super().get_kwargs()
-        # coercion would turn any value into a string before the checks run,
-        # so the `is_string` check could never fail
+        # coercion would turn any value into a string before the dtype check
+        # runs, so a value that is not a string could never fail it
         kwargs["coerce"] = False
         kwargs["parsers"] = [pa.Parser(self._parse)]
         return kwargs

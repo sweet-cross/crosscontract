@@ -53,10 +53,10 @@ sits in the schema check, not in the Excel reader.
   (`"2030"` from a CSV still becomes an integer); only `string` columns opt out, because a
   schema-wide flag overrides the columns and coercion would turn any value into a string
   before the check could see it.
-- **A rejected value can be reported twice**: by pandera's own `str` dtype check and by
-  the explicit `is_string` check. The explicit check keeps the rule from depending on how
-  pandera's dtype check treats `object` columns under each pandas version; on pandas 2
-  `str` is a plain `object` column. Raising the pandas minimum to 3 to drop it would force
-  pandas 3 on every user, so the duplicate is accepted.
+- **The rejection rests on pandera's own `str` dtype check**, which from pandera 0.36
+  reports every value that is not a string, row by row, on pandas 2 and 3 alike — on
+  pandas 2, where `str` is a plain `object` column, too. That is why the pandera minimum
+  is 0.36 and there is no element-wise check of our own. The failure is labelled with the
+  dtype (`dtype('str')` on pandas 2, `dtype('string[pyarrow]')` on pandas 3).
 - **`cast_column` refuses datetime columns** for `integer` and `number`, so a datetime
   that reaches a cast by another route raises instead of becoming an epoch count.

@@ -58,7 +58,7 @@ class TestGetKwargs:
             name="color", constraints={"enum": ["red", "green", "blue"]}
         )
         kwargs = StringFieldConverter(field).get_kwargs()
-        assert len(kwargs["checks"]) == 2
+        assert len(kwargs["checks"]) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -112,7 +112,7 @@ class TestStringFieldConverter:
 
     def test_no_constraints_produces_no_checks(self):
         col = StringFieldConverter(StringField(name="label")).convert()
-        assert col.checks[0].name == "is_string"
+        assert col.checks == []
 
     def test_pattern_becomes_a_value_check(self):
         """The pattern constrains the values, not the column name — `regex` on a
@@ -146,21 +146,21 @@ class TestStringFieldConverter:
     def test_min_length_only(self):
         field = StringField(name="label", constraints={"minLength": 5})
         col = StringFieldConverter(field).convert()
-        assert len(col.checks) == 2
+        assert len(col.checks) == 1
         assert col.checks[-1]._check_kwargs["min_value"] == 5
         assert col.checks[-1]._check_kwargs["max_value"] is None
 
     def test_max_length_only(self):
         field = StringField(name="label", constraints={"maxLength": 10})
         col = StringFieldConverter(field).convert()
-        assert len(col.checks) == 2
+        assert len(col.checks) == 1
         assert col.checks[-1]._check_kwargs["min_value"] is None
         assert col.checks[-1]._check_kwargs["max_value"] == 10
 
     def test_both_length_constraints(self):
         field = StringField(name="label", constraints={"minLength": 5, "maxLength": 10})
         col = StringFieldConverter(field).convert()
-        assert len(col.checks) == 2
+        assert len(col.checks) == 1
         assert col.checks[-1]._check_kwargs["min_value"] == 5
         assert col.checks[-1]._check_kwargs["max_value"] == 10
 
@@ -217,14 +217,11 @@ class TestStringFieldValues:
     def test_values_needing_a_format_are_rejected(
         self, values: list[Any] | pd.Series, rejected_rows: set[int]
     ) -> None:
-        """Values without a unique string form fail `is_string` row by row."""
+        """Values without a unique string form are rejected row by row."""
         col = StringFieldConverter(StringField(name="label")).convert()
         with pytest.raises(pa.errors.SchemaErrors) as exc_info:
             col.validate(pd.DataFrame({"label": values}), lazy=True)
-        failures = exc_info.value.failure_cases
-        assert set(failures.loc[failures["check"] == "is_string", "index"]) == (
-            rejected_rows
-        )
+        assert set(exc_info.value.failure_cases["index"]) == rejected_rows
 
 
 # ---------------------------------------------------------------------------
