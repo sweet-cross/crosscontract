@@ -2,20 +2,11 @@ import json
 from unittest.mock import patch
 
 import pandas as pd
-import pandera.pandas as pa
 import pytest
 
 from crosscontract.contracts.schema import TableSchema
 from crosscontract.exceptions import SchemaValidationError
-
-
-class MockSchemaErrors(pa.errors.SchemaErrors):
-    """Mock object mimicking pandera.errors.SchemaErrors structure."""
-
-    def __init__(self, failure_cases: pd.DataFrame, data: pd.DataFrame):
-        # Bypass the real __init__ entirely
-        self.failure_cases = failure_cases
-        self.data = data
+from tests.exceptions.conftest import MockSchemaErrors
 
 
 class TestSchemaValidationError:
