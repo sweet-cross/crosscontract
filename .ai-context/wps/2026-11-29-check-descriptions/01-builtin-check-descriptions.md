@@ -2,7 +2,7 @@
 
 **Overview:** [00-overview.md](00-overview.md)
 **Blocked by:** None (can start immediately)
-**Status:** todo
+**Status:** done
 
 ## What to build
 Every row of `SchemaValidationError.to_list()` and `TargetValidationError.to_list()`, with

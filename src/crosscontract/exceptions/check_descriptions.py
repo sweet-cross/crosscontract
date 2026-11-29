@@ -1,5 +1,92 @@
 """Plain-English descriptions of the check strings pandera reports."""
 
+import re
+from collections.abc import Callable
+
+# Checks pandera reports without arguments.
+_FIXED_DESCRIPTIONS = {
+    "not_nullable": "Value must not be empty.",
+    "field_uniqueness": "Values in this column must be unique.",
+    "column_in_schema": "Column is not defined in the contract.",
+    "column_in_dataframe": "Column required by the contract is missing.",
+}
+
+# The kind of value a dtype stands for, matched on the start of the dtype name.
+_DTYPE_KINDS = (
+    ("str", "text"),
+    ("int", "a whole number"),
+    ("float", "a number"),
+    ("datetime", "a date"),
+    ("bool", "true or false"),
+)
+
+
+def _describe_str_length(min_value: str, max_value: str) -> str:
+    """Describe a `str_length` check from its reported bounds.
+
+    Args:
+        min_value (str): The reported minimum length, `None` when unbounded.
+        max_value (str): The reported maximum length, `None` when unbounded.
+
+    Returns:
+        str: The description.
+    """
+    if min_value == "None":
+        return f"Text must be at most {max_value} characters long."
+    if max_value == "None":
+        return f"Text must be at least {min_value} characters long."
+    return f"Text must be between {min_value} and {max_value} characters long."
+
+
+def _describe_str_matches(pattern: str) -> str:
+    """Describe a `str_matches` check, showing the pattern as the contract wrote it.
+
+    Args:
+        pattern (str): The reported pattern.
+
+    Returns:
+        str: The description.
+    """
+    # the field convertor anchors a contract pattern as `(?:<pattern>)$`
+    if pattern.startswith("(?:") and pattern.endswith(")$"):
+        pattern = pattern[3:-2]
+    return f"Text must match the pattern {pattern}."
+
+
+def _describe_dtype(dtype: str) -> str:
+    """Describe a `dtype` or `coerce_dtype` check by the kind of value expected.
+
+    Args:
+        dtype (str): The reported dtype name.
+
+    Returns:
+        str: The description.
+    """
+    kind = next(
+        (kind for prefix, kind in _DTYPE_KINDS if dtype.lower().startswith(prefix)),
+        f"of type {dtype}",
+    )
+    return f"Value must be {kind}."
+
+
+_PATTERN_DESCRIPTIONS: list[tuple[re.Pattern[str], Callable[..., str]]] = [
+    (
+        re.compile(r"greater_than_or_equal_to\((.*)\)"),
+        lambda value: f"Value must be at least {value}.",
+    ),
+    (
+        re.compile(r"less_than_or_equal_to\((.*)\)"),
+        lambda value: f"Value must be at most {value}.",
+    ),
+    (
+        re.compile(r"isin\(\[(.*)\]\)"),
+        lambda values: f"Value must be one of: {values}.",
+    ),
+    (re.compile(r"str_length\((\S+), (\S+)\)"), _describe_str_length),
+    (re.compile(r"str_matches\('(.*)'\)"), _describe_str_matches),
+    (re.compile(r"(?:coerce_)?dtype\('(.*)'\)"), _describe_dtype),
+]
+
 
 def describe_check(check: str) -> str:
     """Return a plain-English description of a pandera check string.
@@ -14,4 +101,9 @@ def describe_check(check: str) -> str:
         str: The description with the check's actual values filled in, or `check`
         itself when no description is known.
     """
-    raise NotImplementedError
+    if check in _FIXED_DESCRIPTIONS:
+        return _FIXED_DESCRIPTIONS[check]
+    for pattern, describe in _PATTERN_DESCRIPTIONS:
+        if match := pattern.fullmatch(check):
+            return describe(*match.groups())
+    return check

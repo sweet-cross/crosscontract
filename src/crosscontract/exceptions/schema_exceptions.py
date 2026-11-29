@@ -7,6 +7,8 @@ from typing import Any
 import pandas as pd
 import pandera.pandas as pa
 
+from .check_descriptions import describe_check
+
 # Checks built from the check classes report themselves as
 #   Columns '<col>, <col>' in check '<label>' <what went wrong>.
 # The leading column list both marks the failure as one whose report should carry
@@ -67,6 +69,11 @@ class SchemaValidationError(Exception):
 
         Useful for API responses (JSON serialization). Without `max_errors`, this
         is `errors`: one row per failure.
+
+        Each row names the failed check twice: `check` is pandera's check string,
+        a stable identifier, and `check_description` is a plain-English
+        description of it, or the `check` string itself when no description is
+        known.
 
         With `max_errors`, the report is condensed:
 
@@ -164,7 +171,12 @@ class SchemaValidationError(Exception):
         # 2 CLEAN REFERENCE ERRORS
         df_failures = self._parse_reference_errors(df_failures, data=e.data)
 
-        # 3. Format for Output (JSON safe)
+        # 3. Describe each check in plain English
+        df_failures = df_failures.assign(
+            check_description=df_failures["check"].map(describe_check)
+        )
+
+        # 4. Format for Output (JSON safe)
         df_errors = (
             df_failures.replace({float("nan"): None})
             .sort_values(by=["check", "index"])
