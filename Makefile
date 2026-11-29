@@ -1,10 +1,21 @@
 # Development commands. Every target runs through uv.
 
-.PHONY: test mypy test-types coverage test-min-version
+.PHONY: test min mypy test-types coverage
 
 # Run all tests; the summary lists every failed test.
+# `make test min` runs them against the minimum versions instead: the oldest
+# allowed Python and every direct dependency at its lower bound, through the
+# same script as CI.
 test:
+ifneq ($(filter min,$(MAKECMDGOALS)),)
+	scripts/test_lowest_versions.sh -rfE
+else
 	uv run pytest -rfE
+endif
+
+# Modifier for `test`; does nothing on its own.
+min:
+	@:
 
 # Type-check the package.
 mypy:
@@ -19,8 +30,3 @@ coverage:
 	uv run coverage run -m pytest -rfE; status=$$?; \
 	uv run coverage report -m; \
 	exit $$status
-
-# Run the tests against the minimum versions: the oldest allowed Python and
-# every direct dependency at its lower bound. Runs the same script as CI.
-test-min-version:
-	scripts/test_lowest_versions.sh -rfE
