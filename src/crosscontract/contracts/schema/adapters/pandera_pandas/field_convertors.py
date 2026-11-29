@@ -174,7 +174,8 @@ class DateTimeFieldConverter(BaseFieldConverter[DateTimeField]):
                     lambda s: s.apply(
                         lambda dt: parse_datetime(dt, fmt)  # type: ignore[operator]
                         >= parse_datetime(minimum, fmt)
-                    )
+                    ),
+                    name=f"greater_than_or_equal_to({minimum})",
                 )
             )
 
@@ -185,7 +186,8 @@ class DateTimeFieldConverter(BaseFieldConverter[DateTimeField]):
                     lambda s: s.apply(
                         lambda dt: parse_datetime(dt, fmt)  # type: ignore[operator]
                         <= parse_datetime(maximum, fmt)
-                    )
+                    ),
+                    name=f"less_than_or_equal_to({maximum})",
                 )
             )
         return checks
@@ -208,11 +210,21 @@ class ListFieldConverter(BaseFieldConverter[ListField]):
         checks = super().get_checks()
         if self.field.constraints.minLength is not None:
             min_l = self.field.constraints.minLength
-            checks.append(pa.Check(lambda s: s.apply(lambda lst: len(lst) >= min_l)))
+            checks.append(
+                pa.Check(
+                    lambda s: s.apply(lambda lst: len(lst) >= min_l),
+                    name=f"list_length_at_least({min_l})",
+                )
+            )
 
         if self.field.constraints.maxLength is not None:
             max_l = self.field.constraints.maxLength
-            checks.append(pa.Check(lambda s: s.apply(lambda lst: len(lst) <= max_l)))
+            checks.append(
+                pa.Check(
+                    lambda s: s.apply(lambda lst: len(lst) <= max_l),
+                    name=f"list_length_at_most({max_l})",
+                )
+            )
         return checks
 
 

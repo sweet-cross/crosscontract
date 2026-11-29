@@ -94,6 +94,7 @@ class TestDescribeCheck:
             ("str_length(None, 9)", ["9"]),
             ("str_length(3, 9)", ["3", "9"]),
             ("str_matches('(?:[A-Z]+)$')", ["[A-Z]+"]),
+            ("str_matches('[A-Z]+')", ["[A-Z]+"]),
         ],
     )
     def test_value_checks_name_their_values(

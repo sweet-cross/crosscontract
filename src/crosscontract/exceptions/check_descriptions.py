@@ -85,6 +85,41 @@ _PATTERN_DESCRIPTIONS: list[tuple[re.Pattern[str], Callable[..., str]]] = [
     (re.compile(r"str_length\((\S+), (\S+)\)"), _describe_str_length),
     (re.compile(r"str_matches\('(.*)'\)"), _describe_str_matches),
     (re.compile(r"(?:coerce_)?dtype\('(.*)'\)"), _describe_dtype),
+    (
+        re.compile(r"list_length_at_least\((.*)\)"),
+        lambda value: f"List must have at least {value} entries.",
+    ),
+    (
+        re.compile(r"list_length_at_most\((.*)\)"),
+        lambda value: f"List must have at most {value} entries.",
+    ),
+    # The key checks report `Columns '<cols>' in check '<label>' <closing phrase>`,
+    # with the label set in `PanderaAdapter._derive_checks` and the closing phrase
+    # in each check's `failure_message`; change them together.
+    (
+        re.compile(
+            r"Columns '([^']*)' in check 'primary key' must have unique values\."
+        ),
+        lambda columns: f"Key ({columns}) must appear only once.",
+    ),
+    (
+        re.compile(r"Columns '([^']*)' in check 'primary key' contain null values\."),
+        lambda columns: f"Key ({columns}) must not be empty.",
+    ),
+    (
+        re.compile(
+            r"Columns '([^']*)' in check 'primary key' contain values that are "
+            r"among the provided values\."
+        ),
+        lambda columns: f"Key ({columns}) already exists.",
+    ),
+    (
+        re.compile(
+            r"Columns '([^']*)' in check 'foreign key' contain values that do not "
+            r"exist in the referenced values\."
+        ),
+        lambda columns: f"Value of ({columns}) is not among the referenced entries.",
+    ),
 ]
 
 
