@@ -50,7 +50,7 @@ uv add --group docs <package>     # documentation
 ### Do not run validation automatically
 
 Do **not** run tests, linting, formatting, type-checking, coverage, or any other
-validation command (`pytest`, `ruff`, `pre-commit`, `mypy`, `coverage`, ...) on your
+validation command (`pytest`, `ruff`, `pre-commit`, `mypy`, `coverage`, `make`, ...) on your
 own initiative. After making changes, stop and **ask for permission** before running
 any of them. Only run a validation command when the user has explicitly asked for it
 or granted permission in the current exchange. Permission is per request and does not
@@ -107,7 +107,7 @@ The root `crosscontract/__init__.py` exposes only the entry points — `CrossCli
 - Vendored copies of the upstream Frictionless JSON Schemas (`table-schema.json`, `data-resource.json`, `data-package.json`, `tabular-data-resource.json`) live in `.ai-context/additional_info/` — the authoritative reference for what fields, types, and constraints the schema layer must stay compatible with. Reference only; no code loads them at runtime. The `_standards/frictionless/` package (below) is a faithful pydantic mirror of these.
 
 **`contracts/schema/adapters/`** — Converts `TableSchema` to external formats:
-- `pandera_pandas/`: `PanderaAdapter` builds a `pandera.DataFrameSchema` in two halves — `create_base_schema()` for the columns, `_derive_checks()` for the checks the schema requires of its own data. `field_convertors.py` holds one converter class per field type behind the `get_field_converter` factory. Reached publicly through `TableSchema.to_pandera_schema()`; the adapter class itself is not re-exported from `contracts/schema/`.
+- `pandera_pandas/`: `PanderaAdapter` builds a `pandera.DataFrameSchema` in two halves — `create_base_schema()` for the columns, `_derive_checks()` for the checks the schema requires of its own data. `field_convertors.py` holds one converter class per field type behind the `get_field_converter` factory. Coercion is set per column, not on the schema; `StringFieldConverter` opts out: text passes, whole numbers become strings, anything else is rejected (see ADR 0014). Reached publicly through `TableSchema.to_pandera_schema()`; the adapter class itself is not re-exported from `contracts/schema/`.
 - `PydanticAdapter`: generates a dynamic Pydantic model class.
 
 **`contracts/schema/validation/`** — Runs a schema against a DataFrame:

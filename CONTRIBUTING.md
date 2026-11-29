@@ -60,4 +60,20 @@ uv run coverage run -m pytest && uv run coverage report
 uv sync --group docs && uv run mkdocs serve            # serve the docs locally
 ```
 
+These commands work on every platform, Windows included. On macOS and Linux, the
+`Makefile` offers shortcuts for the common checks; it needs `make` and a POSIX shell, so
+on Windows use the `uv` commands above.
+
+```bash
+make test               # run all tests; the summary lists every failed test
+make mypy               # type-check
+make test-types         # run the tests, then type-check
+make coverage           # run the tests under coverage, then the report with missing lines
+make test-min-version   # run the tests on Python 3.11 with every direct dependency at its lower bound
+```
+
+`make test-min-version` builds its own environment in `.venv-min`, so `.venv` and
+`uv.lock` stay untouched. CI runs the same check through `scripts/test_lowest_versions.sh`,
+a bash script you can also run directly (on Windows through Git Bash or WSL).
+
 Pre-commit hooks run `ruff check` (F401 + isort) and `ruff-format` on commit.
