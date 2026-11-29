@@ -55,7 +55,7 @@ class TestGetKwargs:
             name="color", constraints={"enum": ["red", "green", "blue"]}
         )
         kwargs = StringFieldConverter(field).get_kwargs()
-        assert len(kwargs["checks"]) == 1
+        assert len(kwargs["checks"]) == 2
 
 
 # ---------------------------------------------------------------------------
@@ -76,7 +76,7 @@ class TestNumericFieldConverter:
 
     def test_no_constraints_produces_no_checks(self):
         col = NumericFieldConverter(IntegerField(name="age")).convert()
-        assert col.checks == []
+        assert len(col.checks) == 0
 
     def test_minimum_adds_ge_check(self):
         field = IntegerField(name="age", constraints={"minimum": 5})
@@ -109,14 +109,14 @@ class TestStringFieldConverter:
 
     def test_no_constraints_produces_no_checks(self):
         col = StringFieldConverter(StringField(name="label")).convert()
-        assert col.checks == []
+        assert col.checks[0].name == "is_string"
 
     def test_pattern_becomes_a_value_check(self):
         """The pattern constrains the values, not the column name — `regex` on a
         pandera Column means the name is a pattern, which is not what this is."""
         field = StringField(name="code", constraints={"pattern": r"^[A-Z]+$"})
         col = StringFieldConverter(field).convert()
-        assert col.checks[0].name == "str_matches"
+        assert col.checks[-1].name == "str_matches"
         assert not col.regex
 
     @pytest.mark.parametrize(
@@ -137,29 +137,29 @@ class TestStringFieldConverter:
         the whole value, so an unanchored pattern still rejects a trailing
         remainder."""
         field = StringField(name="code", constraints={"pattern": pattern})
-        check = StringFieldConverter(field).convert().checks[0]
+        check = StringFieldConverter(field).convert().checks[-1]
         assert bool(check(pd.Series([value])).check_passed) is passes
 
     def test_min_length_only(self):
         field = StringField(name="label", constraints={"minLength": 5})
         col = StringFieldConverter(field).convert()
-        assert len(col.checks) == 1
-        assert col.checks[0]._check_kwargs["min_value"] == 5
-        assert col.checks[0]._check_kwargs["max_value"] is None
+        assert len(col.checks) == 2
+        assert col.checks[-1]._check_kwargs["min_value"] == 5
+        assert col.checks[-1]._check_kwargs["max_value"] is None
 
     def test_max_length_only(self):
         field = StringField(name="label", constraints={"maxLength": 10})
         col = StringFieldConverter(field).convert()
-        assert len(col.checks) == 1
-        assert col.checks[0]._check_kwargs["min_value"] is None
-        assert col.checks[0]._check_kwargs["max_value"] == 10
+        assert len(col.checks) == 2
+        assert col.checks[-1]._check_kwargs["min_value"] is None
+        assert col.checks[-1]._check_kwargs["max_value"] == 10
 
     def test_both_length_constraints(self):
         field = StringField(name="label", constraints={"minLength": 5, "maxLength": 10})
         col = StringFieldConverter(field).convert()
-        assert len(col.checks) == 1
-        assert col.checks[0]._check_kwargs["min_value"] == 5
-        assert col.checks[0]._check_kwargs["max_value"] == 10
+        assert len(col.checks) == 2
+        assert col.checks[-1]._check_kwargs["min_value"] == 5
+        assert col.checks[-1]._check_kwargs["max_value"] == 10
 
 
 # ---------------------------------------------------------------------------

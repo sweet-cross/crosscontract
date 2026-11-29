@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from datetime import UTC
 from typing import Any, Generic, TypeVar
 
+import pandas as pd
 import pandera.pandas as pa
 from pandera.engines import pandas_engine
 
@@ -47,6 +48,7 @@ class BaseFieldConverter(ABC, Generic[T]):
             "checks": self.get_checks(),
             "required": self.field.constraints.required,
             "unique": self.field.constraints.unique,
+            "coerce": True,  # Ensure the column is coerced to the correct dtype
         }
 
         if not kwargs["required"]:
@@ -79,6 +81,14 @@ class StringFieldConverter(BaseFieldConverter[StringField]):
     def get_checks(self) -> list[pa.Check]:
         checks = super().get_checks()
 
+        checks.append(
+            pa.Check(
+                lambda v: pd.isna(v) or isinstance(v, str),
+                element_wise=True,
+                name="is_string",
+            )
+        )
+
         if self.field.constraints.pattern is not None:
             # str_matches anchors the start only; the group and `$` anchor the
             # end, because Frictionless patterns follow XML Schema regex syntax
@@ -92,6 +102,46 @@ class StringFieldConverter(BaseFieldConverter[StringField]):
         if min_l is not None or max_l is not None:
             checks.append(pa.Check.str_length(min_value=min_l, max_value=max_l))
         return checks
+
+    @staticmethod
+    def _to_string_if_unique(value: Any) -> Any:
+        """Convert a whole number to its integer string form.
+
+        Integers and floats without a fractional part become their integer form,
+        e.g. `2030` and `2040.0` become `"2030"` and `"2040"`. Any other value,
+        booleans included, is returned unchanged.
+
+        Args:
+            value (Any): A single value of the column.
+
+        Returns:
+            Any: The string form of a whole number, otherwise `value` itself.
+        """
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, int):
+            return str(value)
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
+        return value
+
+    def get_kwargs(self) -> dict[str, Any]:
+        """Assemble the kwargs needed for `pa.Column`, with coercion turned off.
+
+        Whole numbers are converted to their integer string form; any other
+        value that is not a string is rejected rather than converted.
+
+        Returns:
+            dict[str, Any]: The keyword arguments for `pa.Column`.
+        """
+        kwargs = super().get_kwargs()
+        # coercion would turn any value into a string before the checks run,
+        # so the `is_string` check could never fail
+        kwargs["coerce"] = False
+        kwargs["parsers"] = [
+            pa.Parser(lambda s: s.map(self._to_string_if_unique, na_action="ignore"))
+        ]
+        return kwargs
 
 
 class DateTimeFieldConverter(BaseFieldConverter[DateTimeField]):
