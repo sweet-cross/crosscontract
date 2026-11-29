@@ -125,6 +125,27 @@ class StringFieldConverter(BaseFieldConverter[StringField]):
             return str(int(value))
         return value
 
+    def _parse(self, series: pd.Series) -> pd.Series:
+        """Convert whole numbers to strings and give an all-string column the
+        string dtype.
+
+        Whole numbers become their integer string form, see
+        `_to_string_if_unique`. If every non-null value is then a string, the
+        column is coerced to the pandera string dtype, nulls kept; an empty
+        column counts as all strings. Otherwise the column is returned with its
+        values as they are, for the checks to reject.
+
+        Args:
+            series (pd.Series): The column to parse.
+
+        Returns:
+            pd.Series: The parsed column.
+        """
+        series = series.map(self._to_string_if_unique, na_action="ignore")
+        if series.dropna().map(lambda v: isinstance(v, str)).all():
+            series = pandas_engine.Engine.dtype(self.get_pandera_type()).coerce(series)
+        return series
+
     def get_kwargs(self) -> dict[str, Any]:
         """Assemble the kwargs needed for `pa.Column`, with coercion turned off.
 
@@ -138,9 +159,7 @@ class StringFieldConverter(BaseFieldConverter[StringField]):
         # coercion would turn any value into a string before the checks run,
         # so the `is_string` check could never fail
         kwargs["coerce"] = False
-        kwargs["parsers"] = [
-            pa.Parser(lambda s: s.map(self._to_string_if_unique, na_action="ignore"))
-        ]
+        kwargs["parsers"] = [pa.Parser(self._parse)]
         return kwargs
 
 
