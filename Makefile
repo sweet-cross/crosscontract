@@ -1,6 +1,6 @@
 # Development commands. Every target runs through uv.
 
-.PHONY: test min mypy test-types coverage
+.PHONY: test min mypy test-types coverage pre-commit
 
 # Run all tests; the summary lists every failed test.
 # `make test min` runs them against the minimum versions instead: the oldest
@@ -30,3 +30,7 @@ coverage:
 	uv run coverage run -m pytest -rfE; status=$$?; \
 	uv run coverage report -m; \
 	exit $$status
+
+# Run the pre-commit hooks on all files, not only the staged ones.
+pre-commit:
+	uv run pre-commit run --all-files

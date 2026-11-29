@@ -70,10 +70,12 @@ make mypy               # type-check
 make test-types         # run the tests, then type-check
 make coverage           # run the tests under coverage, then the report with missing lines
 make test min           # run the tests on Python 3.11 with every direct dependency at its lower bound
+make pre-commit         # run the pre-commit hooks on all files
 ```
 
 `make test min` runs `scripts/test_lowest_versions.sh`, the same script CI runs.
 It builds its own environment in `.venv-lowest`, so `.venv` and `uv.lock` stay untouched.
 Without `make`, run the script directly (on Windows through Git Bash or WSL).
 
-Pre-commit hooks run `ruff check` (F401 + isort) and `ruff-format` on commit.
+Pre-commit hooks run `ruff check` (F401 + isort) and `ruff-format` on commit. To run them on all
+files, not only the staged ones, use `make pre-commit` or `uv run pre-commit run --all-files`.
