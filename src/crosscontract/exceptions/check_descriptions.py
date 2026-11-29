@@ -18,6 +18,7 @@ _DTYPE_KINDS = (
     ("float", "a number"),
     ("datetime", "a date"),
     ("bool", "true or false"),
+    ("list", "a list"),
 )
 
 
@@ -25,12 +26,16 @@ def _describe_str_length(min_value: str, max_value: str) -> str:
     """Describe a `str_length` check from its reported bounds.
 
     Args:
-        min_value (str): The reported minimum length, `None` when unbounded.
-        max_value (str): The reported maximum length, `None` when unbounded.
+        min_value (str): The reported minimum length, the string `"None"` when
+            unbounded.
+        max_value (str): The reported maximum length, the string `"None"` when
+            unbounded.
 
     Returns:
         str: The description.
     """
+    if min_value == max_value:
+        return f"Text must be exactly {min_value} characters long."
     if min_value == "None":
         return f"Text must be at most {max_value} characters long."
     if max_value == "None":
