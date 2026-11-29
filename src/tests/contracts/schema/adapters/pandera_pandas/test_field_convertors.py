@@ -1,4 +1,8 @@
+from typing import Any
+
+import numpy as np
 import pandas as pd
+import pandera.pandas as pa
 import pytest
 from pandera import DateTime
 
@@ -162,6 +166,74 @@ class TestStringFieldConverter:
         assert col.checks[0]._check_kwargs["max_value"] == 10
 
 
+class TestStringFieldValues:
+    @pytest.mark.parametrize(
+        ("values", "expected"),
+        [
+            pytest.param(pd.Series([], dtype=object), [], id="empty"),
+            pytest.param(["a", "b"], ["a", "b"], id="strings"),
+            pytest.param(["a", None, float("nan")], ["a", None, None], id="nulls"),
+            pytest.param(
+                pd.Series([2030, 2035], dtype="int64"), ["2030", "2035"], id="int64"
+            ),
+            pytest.param([2040.0, float("nan")], ["2040", None], id="whole_float"),
+            pytest.param(
+                pd.Series([2030, "x", 2040.0], dtype=object),
+                ["2030", "x", "2040"],
+                id="mixed",
+            ),
+            pytest.param(
+                pd.Series([np.int64(2030), "x"], dtype=object),
+                ["2030", "x"],
+                id="numpy_int_in_object",
+            ),
+            pytest.param(
+                pd.Series([np.float32(2040.0), "x"], dtype=object),
+                ["2040", "x"],
+                id="numpy_float_in_object",
+            ),
+        ],
+    )
+    def test_strings_and_whole_numbers_are_accepted(
+        self, values: list[Any] | pd.Series, expected: list[str | None]
+    ) -> None:
+        """Strings and nulls pass unchanged; whole numbers become integer strings."""
+        col = StringFieldConverter(StringField(name="label")).convert()
+        out = col.validate(pd.DataFrame({"label": values}))
+        assert [None if pd.isna(v) else v for v in out["label"]] == expected
+
+    @pytest.mark.parametrize(
+        ("values", "rejected_rows"),
+        [
+            pytest.param([2040.5, 1.0], {0}, id="fractional_float"),
+            pytest.param(
+                pd.Series(["a", pd.Timestamp("2030-01-01")], dtype=object),
+                {1},
+                id="timestamp",
+            ),
+            pytest.param(
+                pd.Series([pd.Timestamp("2030-01-01"), None], dtype=object),
+                {0},
+                id="timestamp_next_to_null",
+            ),
+            pytest.param(
+                pd.to_datetime(["2030-01-01", "2031-01-01"]),
+                {0, 1},
+                id="datetime64",
+            ),
+            pytest.param(pd.Series([True, "a"], dtype=object), {0}, id="bool"),
+        ],
+    )
+    def test_values_needing_a_format_are_rejected(
+        self, values: list[Any] | pd.Series, rejected_rows: set[int]
+    ) -> None:
+        """Values without a unique string form are rejected row by row."""
+        col = StringFieldConverter(StringField(name="label")).convert()
+        with pytest.raises(pa.errors.SchemaErrors) as exc_info:
+            col.validate(pd.DataFrame({"label": values}), lazy=True)
+        assert set(exc_info.value.failure_cases["index"]) == rejected_rows
+
+
 # ---------------------------------------------------------------------------
 # ListFieldConverter
 # ---------------------------------------------------------------------------
@@ -193,6 +265,22 @@ class TestListFieldConverter:
         )
         col = ListFieldConverter(field).convert()
         assert len(col.checks) == 2
+
+    def test_min_length_check_is_named_with_the_minimum(self) -> None:
+        """The check is named `list_length_at_least(<min>)`."""
+        field = ListField(name="tags", itemType="string", constraints={"minLength": 2})
+
+        (check,) = ListFieldConverter(field).convert().checks
+
+        assert check.name == "list_length_at_least(2)"
+
+    def test_max_length_check_is_named_with_the_maximum(self) -> None:
+        """The check is named `list_length_at_most(<max>)`."""
+        field = ListField(name="tags", itemType="string", constraints={"maxLength": 5})
+
+        (check,) = ListFieldConverter(field).convert().checks
+
+        assert check.name == "list_length_at_most(5)"
 
     def test_unsupported_item_type_raises(self):
         """`itemType` is a `Literal`, so pydantic rejects a bad value at
@@ -244,6 +332,52 @@ class TestDateTimeFieldConverter:
         )
         col = DateTimeFieldConverter(field).convert()
         assert len(col.checks) == 2
+
+    def test_minimum_check_is_named_with_the_minimum(self) -> None:
+        """The minimum check is named `greater_than_or_equal_to(<minimum>)`."""
+        field = DateTimeField(name="t", constraints={"minimum": "2023-01-01 00:00"})
+
+        (check,) = DateTimeFieldConverter(field).convert().checks
+
+        assert check.name == "greater_than_or_equal_to(2023-01-01 00:00)"
+
+    def test_maximum_check_is_named_with_the_maximum(self) -> None:
+        """The maximum check is named `less_than_or_equal_to(<maximum>)`."""
+        field = DateTimeField(name="t", constraints={"maximum": "2023-12-31 00:00"})
+
+        (check,) = DateTimeFieldConverter(field).convert().checks
+
+        assert check.name == "less_than_or_equal_to(2023-12-31 00:00)"
+
+    def test_limit_is_named_as_written_in_a_custom_format(self) -> None:
+        """The name shows the limit string as the contract wrote it."""
+        field = DateTimeField(
+            name="t", format="%d.%m.%Y", constraints={"minimum": "01.02.2023"}
+        )
+
+        (check,) = DateTimeFieldConverter(field).convert().checks
+
+        assert check.name == "greater_than_or_equal_to(01.02.2023)"
+
+
+# ---------------------------------------------------------------------------
+# Named custom checks in pandera
+# ---------------------------------------------------------------------------
+
+
+class TestPanderaNamedCheck:
+    """Pandera reports a custom named check by exactly its name."""
+
+    def test_named_check_without_error_reports_exactly_its_name(self) -> None:
+        """A `pa.Check` with `name=` and no `error=` has that name as `check`."""
+        schema = pa.DataFrameSchema(
+            {"x": pa.Column(int, pa.Check(lambda s: s > 0, name="positive(0)"))}
+        )
+
+        with pytest.raises(pa.errors.SchemaErrors) as exc_info:
+            schema.validate(pd.DataFrame({"x": [1, -1]}), lazy=True)
+
+        assert list(exc_info.value.failure_cases["check"]) == ["positive(0)"]
 
 
 # ---------------------------------------------------------------------------

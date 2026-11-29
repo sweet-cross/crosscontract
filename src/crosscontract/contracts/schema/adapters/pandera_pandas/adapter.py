@@ -41,9 +41,8 @@ class PanderaAdapter(AbstractAdapter):
         pandera_schema = pa.DataFrameSchema(
             columns=columns,
             index=None,  # Currently we do not support index columns
-            coerce=True,  # Useful for CSVs (str -> int)
             strict=True,  # Fails if DataFrame contains columns not in Schema
-            # on the schema rather than the columns, so it runs before coercion
+            # on the schema, so one parser covers every column
             parsers=[pa.Parser(lambda df: df.mask(df == ""))],
         )
         return pandera_schema

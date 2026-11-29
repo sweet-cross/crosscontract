@@ -2,6 +2,8 @@ from abc import ABC, abstractmethod
 from datetime import UTC
 from typing import Any, Generic, TypeVar
 
+import numpy as np
+import pandas as pd
 import pandera.pandas as pa
 from pandera.engines import pandas_engine
 
@@ -47,6 +49,7 @@ class BaseFieldConverter(ABC, Generic[T]):
             "checks": self.get_checks(),
             "required": self.field.constraints.required,
             "unique": self.field.constraints.unique,
+            "coerce": True,  # Ensure the column is coerced to the correct dtype
         }
 
         if not kwargs["required"]:
@@ -93,6 +96,65 @@ class StringFieldConverter(BaseFieldConverter[StringField]):
             checks.append(pa.Check.str_length(min_value=min_l, max_value=max_l))
         return checks
 
+    @staticmethod
+    def _whole_number_to_string(value: Any) -> Any:
+        """Convert a whole number to its integer string form.
+
+        Integers and floats without a fractional part, Python and NumPy alike,
+        become their integer form, e.g. `2030` and `2040.0` become `"2030"` and
+        `"2040"`. Any other value, booleans included, is returned unchanged.
+
+        Args:
+            value (Any): A single value of the column.
+
+        Returns:
+            Any: The string form of a whole number, otherwise `value` itself.
+        """
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, np.integer)):
+            return str(int(value))
+        if isinstance(value, (float, np.floating)) and value.is_integer():
+            return str(int(value))
+        return value
+
+    def _parse(self, series: pd.Series) -> pd.Series:
+        """Convert whole numbers to strings and type an all-string column.
+
+        Whole numbers become their integer string form, see
+        `_whole_number_to_string`. If every non-null value is then a string, the
+        column is coerced to the pandera string dtype, nulls kept; an empty
+        column counts as all strings. Otherwise the column is returned without
+        the coercion, so the values that are not strings reach the dtype check,
+        which rejects them.
+
+        Args:
+            series (pd.Series): The column to parse.
+
+        Returns:
+            pd.Series: The parsed column.
+        """
+        series = series.map(self._whole_number_to_string, na_action="ignore")
+        if series.dropna().map(lambda v: isinstance(v, str)).all():
+            series = pandas_engine.Engine.dtype(self.get_pandera_type()).coerce(series)
+        return series
+
+    def get_kwargs(self) -> dict[str, Any]:
+        """Assemble the kwargs needed for `pa.Column`, with coercion turned off.
+
+        Whole numbers are converted to their integer string form; any other
+        value that is not a string is rejected rather than converted.
+
+        Returns:
+            dict[str, Any]: The keyword arguments for `pa.Column`.
+        """
+        kwargs = super().get_kwargs()
+        # coercion would turn any value into a string before the dtype check
+        # runs, so a value that is not a string could never fail it
+        kwargs["coerce"] = False
+        kwargs["parsers"] = [pa.Parser(self._parse)]
+        return kwargs
+
 
 class DateTimeFieldConverter(BaseFieldConverter[DateTimeField]):
     def get_pandera_type(self) -> Any:
@@ -112,7 +174,8 @@ class DateTimeFieldConverter(BaseFieldConverter[DateTimeField]):
                     lambda s: s.apply(
                         lambda dt: parse_datetime(dt, fmt)  # type: ignore[operator]
                         >= parse_datetime(minimum, fmt)
-                    )
+                    ),
+                    name=f"greater_than_or_equal_to({minimum})",
                 )
             )
 
@@ -123,7 +186,8 @@ class DateTimeFieldConverter(BaseFieldConverter[DateTimeField]):
                     lambda s: s.apply(
                         lambda dt: parse_datetime(dt, fmt)  # type: ignore[operator]
                         <= parse_datetime(maximum, fmt)
-                    )
+                    ),
+                    name=f"less_than_or_equal_to({maximum})",
                 )
             )
         return checks
@@ -146,11 +210,21 @@ class ListFieldConverter(BaseFieldConverter[ListField]):
         checks = super().get_checks()
         if self.field.constraints.minLength is not None:
             min_l = self.field.constraints.minLength
-            checks.append(pa.Check(lambda s: s.apply(lambda lst: len(lst) >= min_l)))
+            checks.append(
+                pa.Check(
+                    lambda s: s.apply(lambda lst: len(lst) >= min_l),
+                    name=f"list_length_at_least({min_l})",
+                )
+            )
 
         if self.field.constraints.maxLength is not None:
             max_l = self.field.constraints.maxLength
-            checks.append(pa.Check(lambda s: s.apply(lambda lst: len(lst) <= max_l)))
+            checks.append(
+                pa.Check(
+                    lambda s: s.apply(lambda lst: len(lst) <= max_l),
+                    name=f"list_length_at_most({max_l})",
+                )
+            )
         return checks
 
 

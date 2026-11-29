@@ -60,4 +60,22 @@ uv run coverage run -m pytest && uv run coverage report
 uv sync --group docs && uv run mkdocs serve            # serve the docs locally
 ```
 
-Pre-commit hooks run `ruff check` (F401 + isort) and `ruff-format` on commit.
+These commands work on every platform, Windows included. On macOS and Linux, the
+`Makefile` offers shortcuts for the common checks; it needs `make` and a POSIX shell, so
+on Windows use the `uv` commands above.
+
+```bash
+make test               # run all tests; the summary lists every failed test
+make mypy               # type-check
+make test-types         # run the tests, then type-check
+make coverage           # run the tests under coverage, then the report with missing lines
+make test min           # run the tests on Python 3.11 with every direct dependency at its lower bound
+make pre-commit         # run the pre-commit hooks on all files
+```
+
+`make test min` runs `scripts/test_lowest_versions.sh`, the same script CI runs.
+It builds its own environment in `.venv-lowest`, so `.venv` and `uv.lock` stay untouched.
+Without `make`, run the script directly (on Windows through Git Bash or WSL).
+
+Pre-commit hooks run `ruff check` (F401 + isort) and `ruff-format` on commit. To run them on all
+files, not only the staged ones, use `make pre-commit` or `uv run pre-commit run --all-files`.

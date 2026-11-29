@@ -76,9 +76,6 @@ class TestCreateBaseSchema:
     def test_strict_mode_enabled(self, adapter: PanderaAdapter):
         assert adapter.create_base_schema().strict is True
 
-    def test_coerce_enabled(self, adapter: PanderaAdapter):
-        assert adapter.create_base_schema().coerce is True
-
     def test_no_checks_are_attached(self, adapter: PanderaAdapter):
         """The base schema carries column-level constraints only; the checks the
         schema requires of its own data are added separately."""

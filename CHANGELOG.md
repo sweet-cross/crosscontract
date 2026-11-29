@@ -1,5 +1,129 @@
 # CHANGELOG
 
+## v0.39.0 (2026-11-29)
+
+### Features
+
+
+- **add human-readable descriptions for validation checks** ([`56e9f26`](https://github.com/sweet-cross/crosscontract/commit/56e9f26793e9254f2a262d54eca3ce377189723d))
+
+  ## Summary Closes #149. Every validation failure row now carries a `check_description`: a plain-English sentence for submitters, e.g. "Value must be at least 2000." or "Key (region, year) already exists." Before, the only hint was pandera's raw check string (`greater_than_or_equal_to(2000)`, `<lambda>`, …). The description is computed once in crosscontract when the failure report is parsed, so sweet-cross/cross_back#604 can pass it through unchanged. `check` stays the stable identifier.
+
+  ## Changes
+  - **`describe_check` (new, `exceptions/check_descriptions.py`)** turns a check string into a description, or returns it unchanged when unknown. It is not exported from `crosscontract.exceptions`. Rules cover:
+    - pandera's built-in checks:
+      - range (`ge`/`le`) and `isin`;
+  - `str_length`, reading "exactly N characters" when both bounds are equal;
+  - `str_matches`, shown without the `(?:…)$` anchoring the convertor adds;
+  - `dtype` / `coerce_dtype`, as text, whole number, number, date, true or false, or list; both pandas spellings of the string dtype read "Value must be text.";
+  - `not_nullable`, `field_uniqueness`, `column_in_schema`, `column_in_dataframe`;
+  - our key checks: duplicate, empty and already-existing primary key, and missing foreign-key reference. They are matched on the exact label plus closing phrase and name the key columns. Dimension hierarchy and granularity messages fall back to the raw string.
+  - **`SchemaValidationError._parse_pandera_errors`** adds `check_description` to every row. `to_list(max_errors)` and `TargetValidationError.to_list()` carry it without changes. The `to_list` docstring documents the field.
+  - **Named lambda checks in `field_convertors.py`**: the datetime minimum/maximum and list `minLength`/`maxLength` checks get a `name=` with the limit built in (`greater_than_or_equal_to(2023-01-01 00:00)`, `list_length_at_least(2)`, …), instead of reporting `<lambda>`. The comparison logic is unchanged.
+  - **Docs and durable context**:
+  - `contract_tutorial.ipynb` explains `check_description` and is re-run, so its failure table shows the new column;
+  - CLAUDE.md describes the new module and gains a workflow reminder: a new check must report an identifying string and get a `describe_check` rule (a `name(args)` for a `pa.Check`, the `failure_message()` format for a check class);
+  - ADR 0006 gets a 2026-11-29 amendment on deriving check descriptions, which also replaces a dead link to a non-existent `prds/` document;
+    - the glossary gets the term **Check description**.
+  - **Unrelated small additions**:
+  - `make pre-commit` runs the pre-commit hooks on all files, documented in `CONTRIBUTING.md` and `docs/contributing.md`;
+    - `uv.lock` catches up with the `0.38.0` package version.
+
+  ## Testing
+  - `src/tests/exceptions/test_check_descriptions.py` (new) pins the exact sentence for:
+    - every `describe_check` rule;
+  - the fallback for unknown strings, non-matching label/phrase pairs and the dimension checks' real failure messages;
+  - the field on rows, on condensed rows and on `TargetValidationError` rows;
+  - real validation runs producing each key violation, so a change to a label or `failure_message` breaks a test.
+  - `test_field_convertors.py` adds:
+    - tests for the four check names;
+  - a guard that pandera reports a custom check with `name=` and no `error=` as exactly that name.
+  - `MockSchemaErrors` moved into `src/tests/exceptions/conftest.py` and is shared by both exception test files.
+  - Red checks in this session confirmed every new test failed for the intended reason before implementation.
+  - The author reports the test suite, mypy and the pre-commit hooks green on the final state. They were not re-run while writing this description.
+
+  ## Notes for reviewer
+  - **`check` values change for four checks**: datetime minimum/maximum and list length now report a name instead of `<lambda>`. This is deliberate, since `<lambda>` identified nothing, but anything grouping on `check` will see new values. As a side effect, the minimum and maximum checks on one column now condense separately in `to_list(max_errors)`.
+  - **The description is derived from the check string, not attached when the check is built.** pandera's `error=` would replace the identifier, `description=` never reaches `failure_cases`, and pandera adds checks of its own that no derivation here builds. This departs from the approach the issue preferred; ADR 0006's amendment records why.
+  - **The key-check rules depend on wording in two other places**: the labels in `PanderaAdapter._derive_checks` and the closing phrases of the checks' `failure_message()`. The real-validation tests guard this.
+  - **The tutorial re-run exposed an older mismatch**: the valid-data cell now shows the returned dataframe, while the text above it still says "In case of valid data, we simply get an empty response." It is left as is here.
+  - Presenting errors more conveniently than `try`/`except` plus `e.to_pandas()` is tracked separately in #154.
+
+  <!-- described-head: f0e8ab874c6be57c38587c5ebf812fed6834ef27 -->
+
+
+
+## v0.38.0 (2026-11-29)
+
+### Bug fixes
+
+
+- **reject non-string values in string fields instead of coercing them** ([`c38d2c2`](https://github.com/sweet-cross/crosscontract/commit/c38d2c2125aade167949f2dc22fb6870789d9f98))
+
+  ## Summary Fixes #148. An Excel bundle whose `timestamp` cells were Excel dates passed validation, and the targets' `cast_column(..., "integer")` then turned each datetime into microseconds since 1970, which only failed at the database insert. The cause isn't specific to Excel: the coercing schema check turned any value in a `string` field into a string, so a parquet column typed as a timestamp failed the same way. `string` fields now accept only text and whole numbers and reject everything else, and `cast_column` refuses to turn datetimes or timedeltas into numbers.
+
+  ## Changes
+  - **String rule** (`StringFieldConverter`): no coercion for `string` columns. A column parser turns whole numbers (Python and NumPy integers, floats without a fraction) into their integer string (`2030` → `"2030"`, `2040.0` → `"2040"`) and gives an all-string column (an empty one included) the pandera string dtype, keeping nulls. Every other value (datetimes, booleans, numbers with a fraction) is left as it is, and pandera's own `str` dtype check rejects it row by row. This applies to every `string` field in the package, so also to `ContractResource.add_data` and target validation.
+  - **Coercion per column:** the schema-wide `coerce=True` in `PanderaAdapter.create_base_schema` is gone, because a schema-wide flag overrides the columns. `BaseFieldConverter.get_kwargs` sets `coerce=True` per column, and only `string` columns opt out, so every other field type still coerces as before. The comment on the schema-level `""` → null parser now gives the real reason it sits on the schema.
+  - **`cast_column`:** a datetime or timedelta column cast to `integer` or `number` raises `TypeError` (naming the column's dtype) instead of returning epoch counts. All refusals now sit before the `match`: the existing `to_type == "datetime"` check moved there unchanged.
+  - **Dependency:** `pandera[pandas]>=0.36.0` (was `>=0.33.1`). The rejection relies on pandera's `str` dtype check reporting each non-string value per row, which 0.36 does on both pandas 2 and 3. `pandas>=2.3.3` is unchanged.
+  - **Decision record:** ADR 0014 documents the rule, the rejected alternatives and the consequences. It also notes that the rule covers validation, not extraction: targets are still extracted from the bundle as delivered, so a filter must read `"2000.0"` for a delivered `2000.0` (open question #152). CLAUDE.md points to ADR 0014 and lists `make` among the validation commands.
+  - **Tooling:** a `Makefile` with `test`, `mypy`, `test-types` and `coverage`. `make test min` runs the tests against the minimum versions through `scripts/test_lowest_versions.sh`, the same script CI's `test-lowest` job runs. `CONTRIBUTING.md` and `docs/contributing.md` describe the targets and keep the plain `uv` commands as the cross-platform way. `.gitignore` now ignores `.venv*`.
+
+  ## Testing
+  - New `TestStringFieldValues` in `test_field_convertors.py`, validating real columns through the converted `pa.Column`:
+  - accepted: empty column, strings, nulls, `int64` column, whole floats next to `NaN`, a mixed int/str/float column, a NumPy integer in an `object` column;
+  - rejected (exactly the expected rows): a fractional float, a `Timestamp` in an `object` column, a `Timestamp` next to a null, a `datetime64` column, a boolean.
+  - New `TestStringFieldsOnTheAssembledSchema` in `test_integration.py`, through `TableSchema.validate_dataframe`:
+  - an integer `2030` in a string primary key collides with a stored `"2030"` and not with `"2031"`;
+  - a float `2.0` in a string foreign key matches a referenced `"2"` and fails against `"3"`;
+  - two dates in a string field come back as exactly one `to_list()` row each, with column and row index.
+  - `test_raises_conversion_not_possible` gains rows for a naive datetime column (integer), a UTC datetime column (number) and a timedelta column (integer), all expecting `TypeError`.
+  - `test_coerce_enabled` removed, because the schema-wide flag no longer exists.
+  - The author reported the test suite, `mypy`, `make test min` and the make targets green locally on this branch; I didn't see those runs myself.
+  - Throwaway probes outside the suite showed that on pandas 2.3.3 and 3.0.6 with pandera 0.36.0, pandera's dtype check alone rejects the same rows, once each, and leaves nulls alone. The CI job `test-lowest` covers the pandas 2 side.
+
+  ## Notes for reviewer
+  - **Breaking:** datetimes, booleans and fractional floats in any `string` field, which used to pass silently, are now rejected wherever data is validated. With `major_on_zero = false` this is a minor bump.
+  - **Issue #148's acceptance criterion 3 is deliberately not met:** wide sheets whose headers are Excel date cells (the CROSS2025 `hourly` sheet) are now rejected, because the melted headers land in the `string` field `timestamp`. Providers deliver those headers as text in the format the hourly profile parses, and the template needs adjusting.
+  - **Deliberately unchanged:** targets are still extracted from the bundle as delivered (ADR 0007). Whether to extract from the coerced bundle is open in #152. Uploads still send the bundle as read.
+  - **Error readability:** a rejection is labelled with pandera's dtype check (`dtype('string[pyarrow]')` on pandas 3, `dtype('str')` on pandas 2) rather than a readable message. That's tracked in #149.
+  - **Make detail:** `min` is a no-op modifier goal that `test` checks for, so `make test-types min` also runs the minimum versions before mypy.
+  - **Follow-up:** explicit datetime formats and validating them when a contract is loaded are tracked in #151.
+
+  <!-- described-head: baa9a53b83bc060941012255d74cfab9423ee06c -->
+
+
+### Chores
+
+
+- **add test principles to the Claude test rules** ([`5e90378`](https://github.com/sweet-cross/crosscontract/commit/5e90378c6256edf0fb3f1ed959eb0161e869d6cd))
+
+  Add a "What a test verifies" section to .claude/rules/tests.md: test at seams through the public interface, read state directly only when the interface cannot show the effect, test private helpers only when their logic is intricate, take expected values from an independent source, and name tests after the behavior they specify.
+
+- **migrate CLAUDE.md to the shared template structure** ([`a93f0cb`](https://github.com/sweet-cross/crosscontract/commit/a93f0cbee2a6cea70a7d9594371d6d2e8380ade1))
+
+  ## Summary
+
+  Migrates the Claude Code setup to the shared `init-repo-for-claude` template structure. Every rule of the old CLAUDE.md is kept except the Deferred-work section, which was dropped on purpose.
+
+  - **CLAUDE.md** — new repository profile, "Where to look", project overview and Working rules. Architecture keeps all package subsections; import rules are collected under *Import graph* and name clashes under
+  *Naming pitfalls*. New *Workflow reminders* (root exports → `test_exports.py`, moved modules → `docs/reference/`, public API → `notebooks/`).
+  - **`.claude/rules/python.md`** — code and docstring conventions (moved from CLAUDE.md, plus type hints, import order, logging and `Examples:` rules).
+  - **`.claude/rules/tests.md`** — test conventions, including `respx` for HTTP mocking.
+  - **`.github/copilot-instructions.md`** — reduced to a pointer to CLAUDE.md and the rules files.
+  - **`.ai-context/`** — `CONTEXT.md` renamed to `GLOSSARY.md` (references in ADRs and work packages updated); docs-overhaul work packages moved from `issues/` to `wps/`.
+
+  No code changes.
+
+  🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+  ---------
+
+  Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+
+
 ## v0.37.0 (2026-10-22)
 
 ### Refactoring
