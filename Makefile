@@ -1,10 +1,5 @@
 # Development commands. Every target runs through uv.
 
-# Environment for test-min-version: the oldest Python and direct runtime
-# dependencies that pyproject.toml allows.
-MIN_PYTHON := 3.11
-MIN_VENV := .venv-min
-
 .PHONY: test mypy test-types coverage test-min-version
 
 # Run all tests; the summary lists every failed test.
@@ -26,12 +21,6 @@ coverage:
 	exit $$status
 
 # Run the tests against the minimum versions: the oldest allowed Python and
-# every direct runtime dependency at its lower bound. The test tools are
-# installed at their latest versions afterwards; packages already installed
-# are kept. Uses its own environment, so neither .venv nor uv.lock changes.
+# every direct dependency at its lower bound. Runs the same script as CI.
 test-min-version:
-	uv venv --quiet --clear --python $(MIN_PYTHON) $(MIN_VENV)
-	uv pip install --quiet --python $(MIN_VENV) --resolution lowest-direct -e .
-	uv pip install --quiet --python $(MIN_VENV) --group test
-	uv pip list --python $(MIN_VENV) | grep -E -i "^(pandas|pandera|pyarrow|pydantic|httpx|python-calamine|pyyaml) "
-	$(MIN_VENV)/bin/python -m pytest -rfE
+	scripts/test_lowest_versions.sh -rfE

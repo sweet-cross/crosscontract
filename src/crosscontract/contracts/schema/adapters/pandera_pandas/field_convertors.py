@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from datetime import UTC
 from typing import Any, Generic, TypeVar
 
+import numpy as np
 import pandas as pd
 import pandera.pandas as pa
 from pandera.engines import pandas_engine
@@ -96,12 +97,12 @@ class StringFieldConverter(BaseFieldConverter[StringField]):
         return checks
 
     @staticmethod
-    def _to_string_if_unique(value: Any) -> Any:
+    def _whole_number_to_string(value: Any) -> Any:
         """Convert a whole number to its integer string form.
 
-        Integers and floats without a fractional part become their integer form,
-        e.g. `2030` and `2040.0` become `"2030"` and `"2040"`. Any other value,
-        booleans included, is returned unchanged.
+        Integers (Python and NumPy) and floats without a fractional part become
+        their integer form, e.g. `2030` and `2040.0` become `"2030"` and
+        `"2040"`. Any other value, booleans included, is returned unchanged.
 
         Args:
             value (Any): A single value of the column.
@@ -111,21 +112,21 @@ class StringFieldConverter(BaseFieldConverter[StringField]):
         """
         if isinstance(value, bool):
             return value
-        if isinstance(value, int):
-            return str(value)
+        if isinstance(value, (int, np.integer)):
+            return str(int(value))
         if isinstance(value, float) and value.is_integer():
             return str(int(value))
         return value
 
     def _parse(self, series: pd.Series) -> pd.Series:
-        """Convert whole numbers to strings and give an all-string column the
-        string dtype.
+        """Convert whole numbers to strings and type an all-string column.
 
         Whole numbers become their integer string form, see
-        `_to_string_if_unique`. If every non-null value is then a string, the
+        `_whole_number_to_string`. If every non-null value is then a string, the
         column is coerced to the pandera string dtype, nulls kept; an empty
-        column counts as all strings. Otherwise the column is returned with its
-        values as they are, for the checks to reject.
+        column counts as all strings. Otherwise the column is returned without
+        the coercion, so the values that are not strings reach the dtype check,
+        which rejects them.
 
         Args:
             series (pd.Series): The column to parse.
@@ -133,7 +134,7 @@ class StringFieldConverter(BaseFieldConverter[StringField]):
         Returns:
             pd.Series: The parsed column.
         """
-        series = series.map(self._to_string_if_unique, na_action="ignore")
+        series = series.map(self._whole_number_to_string, na_action="ignore")
         if series.dropna().map(lambda v: isinstance(v, str)).all():
             series = pandas_engine.Engine.dtype(self.get_pandera_type()).coerce(series)
         return series

@@ -79,8 +79,8 @@ make coverage           # run the tests under coverage, then the report with mis
 make test-min-version   # run the tests on Python 3.11 with every direct dependency at its lower bound
 ```
 
-`make test-min-version` builds its own environment in `.venv-min`, so `.venv` and
-`uv.lock` stay untouched. CI runs the same check through `scripts/test_lowest_versions.sh`,
-a bash script you can also run directly (on Windows through Git Bash or WSL).
+`make test-min-version` runs `scripts/test_lowest_versions.sh`, the same script CI runs.
+It builds its own environment in `.venv-lowest`, so `.venv` and `uv.lock` stay untouched.
+Without `make`, run the script directly (on Windows through Git Bash or WSL).
 
 Pre-commit hooks run `ruff check` (F401 + isort) and `ruff-format` on commit.

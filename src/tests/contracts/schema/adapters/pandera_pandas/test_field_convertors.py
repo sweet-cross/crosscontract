@@ -1,5 +1,6 @@
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pandera.pandas as pa
 import pytest
@@ -79,7 +80,7 @@ class TestNumericFieldConverter:
 
     def test_no_constraints_produces_no_checks(self):
         col = NumericFieldConverter(IntegerField(name="age")).convert()
-        assert len(col.checks) == 0
+        assert col.checks == []
 
     def test_minimum_adds_ge_check(self):
         field = IntegerField(name="age", constraints={"minimum": 5})
@@ -119,7 +120,7 @@ class TestStringFieldConverter:
         pandera Column means the name is a pattern, which is not what this is."""
         field = StringField(name="code", constraints={"pattern": r"^[A-Z]+$"})
         col = StringFieldConverter(field).convert()
-        assert col.checks[-1].name == "str_matches"
+        assert col.checks[0].name == "str_matches"
         assert not col.regex
 
     @pytest.mark.parametrize(
@@ -140,29 +141,29 @@ class TestStringFieldConverter:
         the whole value, so an unanchored pattern still rejects a trailing
         remainder."""
         field = StringField(name="code", constraints={"pattern": pattern})
-        check = StringFieldConverter(field).convert().checks[-1]
+        check = StringFieldConverter(field).convert().checks[0]
         assert bool(check(pd.Series([value])).check_passed) is passes
 
     def test_min_length_only(self):
         field = StringField(name="label", constraints={"minLength": 5})
         col = StringFieldConverter(field).convert()
         assert len(col.checks) == 1
-        assert col.checks[-1]._check_kwargs["min_value"] == 5
-        assert col.checks[-1]._check_kwargs["max_value"] is None
+        assert col.checks[0]._check_kwargs["min_value"] == 5
+        assert col.checks[0]._check_kwargs["max_value"] is None
 
     def test_max_length_only(self):
         field = StringField(name="label", constraints={"maxLength": 10})
         col = StringFieldConverter(field).convert()
         assert len(col.checks) == 1
-        assert col.checks[-1]._check_kwargs["min_value"] is None
-        assert col.checks[-1]._check_kwargs["max_value"] == 10
+        assert col.checks[0]._check_kwargs["min_value"] is None
+        assert col.checks[0]._check_kwargs["max_value"] == 10
 
     def test_both_length_constraints(self):
         field = StringField(name="label", constraints={"minLength": 5, "maxLength": 10})
         col = StringFieldConverter(field).convert()
         assert len(col.checks) == 1
-        assert col.checks[-1]._check_kwargs["min_value"] == 5
-        assert col.checks[-1]._check_kwargs["max_value"] == 10
+        assert col.checks[0]._check_kwargs["min_value"] == 5
+        assert col.checks[0]._check_kwargs["max_value"] == 10
 
 
 class TestStringFieldValues:
@@ -181,13 +182,17 @@ class TestStringFieldValues:
                 ["2030", "x", "2040"],
                 id="mixed",
             ),
+            pytest.param(
+                pd.Series([np.int64(2030), "x"], dtype=object),
+                ["2030", "x"],
+                id="numpy_int_in_object",
+            ),
         ],
     )
     def test_strings_and_whole_numbers_are_accepted(
         self, values: list[Any] | pd.Series, expected: list[str | None]
     ) -> None:
-        """Strings pass unchanged, whole numbers become their integer form, and
-        nulls stay null."""
+        """Strings and nulls pass unchanged; whole numbers become integer strings."""
         col = StringFieldConverter(StringField(name="label")).convert()
         out = col.validate(pd.DataFrame({"label": values}))
         assert [None if pd.isna(v) else v for v in out["label"]] == expected

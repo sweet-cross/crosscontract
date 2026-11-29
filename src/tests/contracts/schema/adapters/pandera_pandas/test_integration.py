@@ -12,6 +12,7 @@ import pytest
 
 from crosscontract.contracts.schema import TableSchema
 from crosscontract.contracts.schema.adapters.pandera_pandas import PanderaAdapter
+from crosscontract.exceptions import SchemaValidationError
 
 
 @pytest.fixture
@@ -258,3 +259,87 @@ class TestKeyChecksAreOptIn:
         schema = PanderaAdapter.convert_schema(keyed_schema, primary_key_values=[])
         with pytest.raises(pa.errors.SchemaErrors):
             schema.validate(df, lazy=True)
+
+
+class TestStringFieldsOnTheAssembledSchema:
+    @pytest.fixture
+    def keyed_schema(self) -> TableSchema:
+        """Provide a schema whose primary and foreign key are `string` fields.
+
+        Returns:
+            TableSchema: A schema with the primary key `year` and the foreign key
+                `region` referencing `dim_region.id`.
+        """
+        return TableSchema.model_validate(
+            {
+                "fields": [
+                    {"name": "year", "type": "string"},
+                    {"name": "region", "type": "string"},
+                ],
+                "primaryKey": ["year"],
+                "foreignKeys": [
+                    {
+                        "fields": ["region"],
+                        "reference": {"resource": "dim_region", "fields": ["id"]},
+                    }
+                ],
+            }
+        )
+
+    @pytest.mark.parametrize(
+        ("stored", "collides"),
+        [
+            pytest.param([("2030",)], True, id="same_key_stored"),
+            pytest.param([("2031",)], False, id="other_key_stored"),
+        ],
+    )
+    def test_whole_number_primary_key_is_compared_as_string(
+        self, keyed_schema: TableSchema, stored: list[tuple[str]], collides: bool
+    ) -> None:
+        """An integer `2030` in a string primary key meets a stored `"2030"`."""
+        df = pd.DataFrame({"year": [2030], "region": ["de"]})
+        if collides:
+            with pytest.raises(SchemaValidationError):
+                keyed_schema.validate_dataframe(df, primary_key_values=stored)
+        else:
+            keyed_schema.validate_dataframe(df, primary_key_values=stored)
+
+    @pytest.mark.parametrize(
+        ("referenced", "matches"),
+        [
+            pytest.param([("2",)], True, id="value_referenced"),
+            pytest.param([("3",)], False, id="value_not_referenced"),
+        ],
+    )
+    def test_whole_number_foreign_key_is_compared_as_string(
+        self, keyed_schema: TableSchema, referenced: list[tuple[str]], matches: bool
+    ) -> None:
+        """A whole float `2.0` in a string foreign key matches a referenced `"2"`."""
+        df = pd.DataFrame({"year": ["2030"], "region": [2.0]})
+        values = {("region",): referenced}
+        if matches:
+            keyed_schema.validate_dataframe(df, foreign_key_values=values)
+        else:
+            with pytest.raises(SchemaValidationError):
+                keyed_schema.validate_dataframe(df, foreign_key_values=values)
+
+    def test_a_date_in_a_string_field_is_reported_per_cell(
+        self, keyed_schema: TableSchema
+    ) -> None:
+        """Each date in a string field is one error row naming its column and row."""
+        df = pd.DataFrame(
+            {
+                "year": pd.Series(
+                    ["2030", pd.Timestamp("2031-01-01"), pd.Timestamp("2032-01-01")],
+                    dtype=object,
+                ),
+                "region": ["de", "fr", "it"],
+            }
+        )
+        with pytest.raises(SchemaValidationError) as exc_info:
+            keyed_schema.validate_dataframe(df)
+        rows = exc_info.value.to_list()
+        assert sorted((row["column"], row["index"]) for row in rows) == [
+            ("year", 1),
+            ("year", 2),
+        ]
