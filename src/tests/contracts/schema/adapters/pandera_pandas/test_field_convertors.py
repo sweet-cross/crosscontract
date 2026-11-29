@@ -1,4 +1,7 @@
+from typing import Any
+
 import pandas as pd
+import pandera.pandas as pa
 import pytest
 from pandera import DateTime
 
@@ -160,6 +163,63 @@ class TestStringFieldConverter:
         assert len(col.checks) == 2
         assert col.checks[-1]._check_kwargs["min_value"] == 5
         assert col.checks[-1]._check_kwargs["max_value"] == 10
+
+
+class TestStringFieldValues:
+    @pytest.mark.parametrize(
+        ("values", "expected"),
+        [
+            pytest.param(pd.Series([], dtype=object), [], id="empty"),
+            pytest.param(["a", "b"], ["a", "b"], id="strings"),
+            pytest.param(["a", None, float("nan")], ["a", None, None], id="nulls"),
+            pytest.param(
+                pd.Series([2030, 2035], dtype="int64"), ["2030", "2035"], id="int64"
+            ),
+            pytest.param([2040.0, float("nan")], ["2040", None], id="whole_float"),
+            pytest.param(
+                pd.Series([2030, "x", 2040.0], dtype=object),
+                ["2030", "x", "2040"],
+                id="mixed",
+            ),
+        ],
+    )
+    def test_strings_and_whole_numbers_are_accepted(
+        self, values: list[Any] | pd.Series, expected: list[str | None]
+    ) -> None:
+        """Strings pass unchanged, whole numbers become their integer form, and
+        nulls stay null."""
+        col = StringFieldConverter(StringField(name="label")).convert()
+        out = col.validate(pd.DataFrame({"label": values}))
+        assert [None if pd.isna(v) else v for v in out["label"]] == expected
+
+    @pytest.mark.parametrize(
+        ("values", "rejected_rows"),
+        [
+            pytest.param([2040.5, 1.0], {0}, id="fractional_float"),
+            pytest.param(
+                pd.Series(["a", pd.Timestamp("2030-01-01")], dtype=object),
+                {1},
+                id="timestamp",
+            ),
+            pytest.param(
+                pd.to_datetime(["2030-01-01", "2031-01-01"]),
+                {0, 1},
+                id="datetime64",
+            ),
+            pytest.param(pd.Series([True, "a"], dtype=object), {0}, id="bool"),
+        ],
+    )
+    def test_values_needing_a_format_are_rejected(
+        self, values: list[Any] | pd.Series, rejected_rows: set[int]
+    ) -> None:
+        """Values without a unique string form fail `is_string` row by row."""
+        col = StringFieldConverter(StringField(name="label")).convert()
+        with pytest.raises(pa.errors.SchemaErrors) as exc_info:
+            col.validate(pd.DataFrame({"label": values}), lazy=True)
+        failures = exc_info.value.failure_cases
+        assert set(failures.loc[failures["check"] == "is_string", "index"]) == (
+            rejected_rows
+        )
 
 
 # ---------------------------------------------------------------------------
