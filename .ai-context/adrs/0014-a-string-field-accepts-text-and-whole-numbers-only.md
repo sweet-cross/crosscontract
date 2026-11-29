@@ -1,0 +1,62 @@
+# A string field accepts text and whole numbers only
+
+A value reaching a `string` field is no longer coerced. Text passes unchanged, whole
+numbers become their integer form (`2030` and `2040.0` become `"2030"` and `"2040"`), and
+every other value — datetimes, booleans, numbers with a fraction — fails **Data
+validation**. The **Schema** is the contract agreed before any data is delivered: a file
+that breaks it is rejected, and fixing it is the **Data provider**'s job, not something
+the package guesses at.
+
+The rule follows one line: a conversion is allowed only when the result has exactly one
+string form. `2030` can only be `"2030"`. A date can be `"2030-01-01"`,
+`"2030-01-01 00:00:00"`, `"01.01.2030"` or `"2030"`, and a boolean `"True"`, `"true"` or
+`"1"`; picking one means guessing a format. The format is known only to the **Target**
+that reads the column, so it lives in that target's **Transformations**
+(`ParseDatetimeColumn`, `CastColumn`), which only ever parse text.
+
+The rule holds for every `string` field in the package, not only a **Submission
+contract**'s bundle — target validation and `ContractResource.add_data` included — and
+for every source format alike, because it is applied to the DataFrame, after reading.
+
+## Why it was needed (#148)
+
+An Excel bundle declared `timestamp` as `string`, but its cells were Excel dates. The
+coercing schema check turned them into `"2030-01-01 00:00:00"` and passed, the targets
+were extracted from the uncoerced bundle, and `cast_column(..., "integer")` turned each
+datetime into microseconds since 1970. The upload then failed at the database insert. The
+same happens with a parquet file whose column is typed as a timestamp, so the problem
+sits in the schema check, not in the Excel reader.
+
+## Considered options
+
+- **Readers load with the declared types** (a `dtype` per field, as `read_csv` and
+  `read_excel` take it). It does nothing for parquet, which carries its own types, and a
+  reader turning a date cell into text would need the format only the target knows.
+- **Convert datetimes to one defined string form** (ISO 8601) in the schema check. It
+  keeps Excel files with date cells working, but it is still a guess about what the
+  provider meant, and a target that wants another format has to work around it.
+- **Reject every typed value that is not a string**, whole numbers included. The simplest
+  rule to state, but Excel stores years and codes as numbers by default, so every
+  provider would have to format them as text. A whole number needs no format, so
+  rejecting it gains nothing.
+- **Coercing as before.** Silently turns a type mismatch into plausible-looking wrong
+  data.
+
+## Consequences
+
+- **Excel date cells in a `string` field are rejected**, and so are date-formatted
+  headers of a wide sheet, which the reader melts into a `string` field. The provider
+  delivers them as text, in the format the target parses.
+- **It is a breaking change.** Data that passed before — datetimes or booleans put into a
+  `string` field — now fails, wherever it is validated.
+- **Coercion is set per column, not on the schema.** Every other field type still coerces
+  (`"2030"` from a CSV still becomes an integer); only `string` columns opt out, because a
+  schema-wide flag overrides the columns and coercion would turn any value into a string
+  before the check could see it.
+- **A rejected value can be reported twice**: by pandera's own `str` dtype check and by
+  the explicit `is_string` check. The explicit check keeps the rule from depending on how
+  pandera's dtype check treats `object` columns under each pandas version; on pandas 2
+  `str` is a plain `object` column. Raising the pandas minimum to 3 to drop it would force
+  pandas 3 on every user, so the duplicate is accepted.
+- **`cast_column` refuses datetime columns** for `integer` and `number`, so a datetime
+  that reaches a cast by another route raises instead of becoming an epoch count.

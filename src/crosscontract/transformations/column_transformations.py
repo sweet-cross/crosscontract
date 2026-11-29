@@ -162,10 +162,18 @@ def cast_column(
         ValueError: If `to_type` is `"datetime"` or is otherwise unsupported,
             or if the column holds values that cannot be parsed as the
             requested type.
-        TypeError: If the column cannot be converted to the specified type.
+        TypeError: If the column cannot be converted to the specified type,
+            including a datetime column cast to `"integer"` or `"number"`.
     """
     result = df.copy()
     match to_type:
+        case "integer" | "number" if pd.api.types.is_datetime64_any_dtype(
+            result[column_name]
+        ):
+            raise TypeError(
+                f"Column '{column_name}' holds datetimes, which cannot be cast "
+                f"to {to_type}."
+            )
         case "integer":
             result[column_name] = pd.to_numeric(
                 result[column_name], errors="raise"
@@ -232,7 +240,8 @@ class CastColumn(BaseTransformation):
         Raises:
             ValueError: If the column holds values that cannot be parsed as the
                 requested type.
-            TypeError: If the column cannot be converted to the specified type.
+            TypeError: If the column cannot be converted to the specified type,
+                including a datetime column cast to `"integer"` or `"number"`.
         """
         return cast_column(df, self.column_name, self.to_type)
 
