@@ -132,7 +132,7 @@ class SubmissionContractService:
         )
         raise_from_response(response)
 
-    def get_submission_info(self, uuid: UUID | str) -> Submission:
+    def get_submission_report(self, uuid: UUID | str) -> Submission:
         """Get a Submission's metadata, state and processing outcome by its uuid.
 
         Args:
@@ -183,7 +183,7 @@ class SubmissionContractService:
         uuid = submission.uuid if isinstance(submission, Submission) else submission
         deadline = time.monotonic() + timeout
         while True:
-            latest = self.get_submission_info(uuid)
+            latest = self.get_submission_report(uuid)
             if on_poll is not None:
                 on_poll(latest)
             if latest.state in FINAL_SUBMISSION_STATES:

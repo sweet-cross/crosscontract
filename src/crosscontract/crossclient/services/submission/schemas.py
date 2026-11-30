@@ -149,7 +149,7 @@ class Submission(BaseModel):
         description=(
             "What processing produced: what a `current` or `superseded` "
             "submission wrote, the errors of a `rejected` one. Only filled by "
-            "`get_submission_info`; `None` while `received` or `processing` and "
+            "`get_submission_report`; `None` while `received` or `processing` and "
             "for `failed`"
         ),
     )

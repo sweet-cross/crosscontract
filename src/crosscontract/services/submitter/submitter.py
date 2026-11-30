@@ -491,7 +491,7 @@ class CrossSubmitter:
             CrossClientError: The request to the platform failed, e.g.
                 `ResourceNotFoundError` if no Submission with that uuid exists.
         """
-        return self._client.submissions.get_submission_info(uuid)
+        return self._client.submissions.get_submission_report(uuid)
 
     def get_submission_file(self, uuid: UUID | str) -> bytes:
         """Download the file of a Submission, exactly as it was uploaded.

@@ -207,8 +207,8 @@ class TestContractEndpoints:
 
 class TestSubmissionEndpoints:
     @respx.mock
-    def test_get_submission_info(self, service: SubmissionContractService) -> None:
-        """get_submission_info() reads one submission by uuid, with its outcome."""
+    def test_get_submission_report(self, service: SubmissionContractService) -> None:
+        """get_submission_report() reads one submission by uuid, with its outcome."""
         respx.get(f"{SUBMISSION_URL}/{SUBMISSION_UUID}").respond(
             200,
             json={
@@ -221,7 +221,7 @@ class TestSubmissionEndpoints:
             },
         )
 
-        submission = service.get_submission_info(SUBMISSION_UUID)
+        submission = service.get_submission_report(SUBMISSION_UUID)
 
         assert isinstance(submission, Submission)
         assert str(submission.uuid) == SUBMISSION_UUID
@@ -346,7 +346,7 @@ class TestErrors:
         [(404, ResourceNotFoundError), (403, PermissionDeniedError)],
     )
     @respx.mock
-    def test_get_submission_info_raises_mapped_error(
+    def test_get_submission_report_raises_mapped_error(
         self, service: SubmissionContractService, status: int, error: type
     ) -> None:
         """A failed read of a submission raises the mapped exception."""
@@ -355,7 +355,7 @@ class TestErrors:
         )
 
         with pytest.raises(error):
-            service.get_submission_info(SUBMISSION_UUID)
+            service.get_submission_report(SUBMISSION_UUID)
 
 
 class TestGetSubmissionFile:
