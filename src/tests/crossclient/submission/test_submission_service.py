@@ -1,9 +1,12 @@
 import io
 import json
+import logging
+from collections.abc import Iterator
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.policy import default
 from typing import Any
+from unittest.mock import patch
 from uuid import UUID
 
 import httpx
@@ -13,7 +16,9 @@ import respx
 
 from crosscontract.contracts.submission import SubmissionContract
 from crosscontract.crossclient import CrossClient
-from crosscontract.crossclient.services.submission.schemas import Submission
+from crosscontract.crossclient.services.submission.schemas import (
+    Submission,
+)
 from crosscontract.crossclient.services.submission.submission_resource import (
     SubmissionContractResource,
 )
@@ -25,6 +30,7 @@ from crosscontract.exceptions import (
     PermissionDeniedError,
     ResourceNotFoundError,
     ServerError,
+    SubmissionTimeoutError,
 )
 
 from .conftest import entry_response, metadata_response, submission_response
@@ -613,6 +619,158 @@ class TestGetProjectCurrentSubmissions:
 
         with pytest.raises(ResourceNotFoundError):
             service.get_project_current_submissions("project1")
+
+
+def submission_in(state: str) -> Submission:
+    """Build a `Submission` in the given state."""
+    return Submission.model_validate(submission_response(state))
+
+
+class TestWaitUntilProcessed:
+    @pytest.fixture
+    def sleeps(self) -> Iterator[list[float]]:
+        """Replace the clock with a fake one that sleeping advances.
+
+        Yields:
+            list[float]: The durations passed to `time.sleep`, in order.
+        """
+        now = [1000.0]
+        slept: list[float] = []
+
+        def fake_sleep(seconds: float) -> None:
+            slept.append(seconds)
+            now[0] += seconds
+
+        with (
+            patch("time.sleep", side_effect=fake_sleep),
+            patch("time.monotonic", side_effect=lambda: now[0]),
+        ):
+            yield slept
+
+    @staticmethod
+    def polls(service: SubmissionContractService, states: list[str]) -> Any:
+        """Patch `get_submission_info` to return the given states in turn.
+
+        The last state repeats; more than 200 polls fail the test.
+
+        Args:
+            service (SubmissionContractService): The service to patch.
+            states (list[str]): The states the polls return, in order.
+
+        Returns:
+            Any: The patcher, to be used as a context manager.
+        """
+        calls = {"n": 0}
+
+        def info(*args: Any, **kwargs: Any) -> Submission:
+            calls["n"] += 1
+            assert calls["n"] < 200, "polled without end"
+            return submission_in(states[min(calls["n"], len(states)) - 1])
+
+        return patch.object(service, "get_submission_info", side_effect=info)
+
+    @pytest.mark.parametrize("state", ["current", "rejected", "failed", "superseded"])
+    def test_final_state_on_first_poll_returns_without_sleeping(
+        self, service: SubmissionContractService, sleeps: list[float], state: str
+    ) -> None:
+        """Each final state ends the wait at once and is returned, not raised."""
+        with self.polls(service, [state]) as info:
+            result = service.wait_until_processed(SUBMISSION_UUID)
+
+        assert result.state == state
+        assert info.call_count == 1
+        assert sleeps == []
+
+    def test_polls_past_non_final_states_sleeping_the_interval(
+        self, service: SubmissionContractService, sleeps: list[float]
+    ) -> None:
+        """Non-final states are polled past, `poll_interval` apart."""
+        with self.polls(service, ["received", "processing", "current"]) as info:
+            result = service.wait_until_processed(
+                SUBMISSION_UUID, timeout=100, poll_interval=7.5
+            )
+
+        assert result.state == "current"
+        assert info.call_count == 3
+        assert sleeps == [7.5, 7.5]
+
+    def test_logs_each_non_final_poll_at_debug(
+        self,
+        service: SubmissionContractService,
+        sleeps: list[float],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Each poll that finds a non-final state logs that state at DEBUG."""
+        with (
+            caplog.at_level(logging.DEBUG, logger="crossclient"),
+            self.polls(service, ["received", "processing", "current"]),
+        ):
+            service.wait_until_processed(SUBMISSION_UUID, poll_interval=2.0)
+
+        assert caplog.record_tuples == [
+            (
+                "crossclient",
+                logging.DEBUG,
+                f"Submission {SUBMISSION_UUID} is 'received' after 0.0 s; "
+                "polling again in 2.0 s.",
+            ),
+            (
+                "crossclient",
+                logging.DEBUG,
+                f"Submission {SUBMISSION_UUID} is 'processing' after 2.0 s; "
+                "polling again in 2.0 s.",
+            ),
+        ]
+
+    @pytest.mark.parametrize(
+        "make_argument",
+        [
+            lambda: submission_in("received"),
+            lambda: UUID(SUBMISSION_UUID),
+            lambda: SUBMISSION_UUID,
+        ],
+        ids=["submission", "uuid", "str"],
+    )
+    def test_accepts_submission_uuid_or_str(
+        self, service: SubmissionContractService, sleeps: list[float], make_argument
+    ) -> None:
+        """A Submission, a UUID and a str all poll the same uuid."""
+        with self.polls(service, ["current"]) as info:
+            service.wait_until_processed(make_argument())
+
+        call = info.call_args
+        polled = call.args[0] if call.args else call.kwargs["uuid"]
+        assert str(polled) == SUBMISSION_UUID
+
+    def test_times_out_after_timeout_naming_the_last_state(
+        self, service: SubmissionContractService, sleeps: list[float]
+    ) -> None:
+        """Without a final state in `timeout` seconds, the error names the last."""
+        with self.polls(service, ["received", "processing"]):
+            with pytest.raises(SubmissionTimeoutError) as excinfo:
+                service.wait_until_processed(
+                    SUBMISSION_UUID, timeout=10, poll_interval=3
+                )
+
+        assert excinfo.value.last_state == "processing"
+        assert "processing" in str(excinfo.value)
+        assert isinstance(excinfo.value, TimeoutError)
+        assert sleeps == [3, 3, 3, 1]
+
+    def test_client_error_propagates_unchanged(
+        self, service: SubmissionContractService, sleeps: list[float]
+    ) -> None:
+        """A `CrossClientError` from a poll is not wrapped or swallowed."""
+        error = ResourceNotFoundError("gone")
+        with patch.object(
+            service,
+            "get_submission_info",
+            side_effect=[submission_in("processing"), error],
+        ):
+            with pytest.raises(ResourceNotFoundError) as excinfo:
+                service.wait_until_processed(SUBMISSION_UUID)
+
+        assert excinfo.value is error
 
 
 def test_client_exposes_service(auth_client: CrossClient):

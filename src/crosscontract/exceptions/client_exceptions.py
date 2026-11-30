@@ -102,3 +102,23 @@ class ServerError(CrossClientError):
 
 class ConflictError(CrossClientError):
     _default_message = "Conflict occurred with the current state of the resource."
+
+
+class SubmissionTimeoutError(TimeoutError):
+    """A Submission did not reach a final state within the timeout.
+
+    Attributes:
+        last_state (str): The last state of the Submission seen before giving up.
+    """
+
+    last_state: str
+
+    def __init__(self, message: str, last_state: str):
+        """Initialize the error.
+
+        Args:
+            message (str): The error message.
+            last_state (str): The last state of the Submission seen.
+        """
+        super().__init__(message)
+        self.last_state = last_state

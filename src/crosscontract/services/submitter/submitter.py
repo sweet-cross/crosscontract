@@ -1,4 +1,5 @@
 from pathlib import Path
+from uuid import UUID
 
 import pandas as pd
 
@@ -163,6 +164,54 @@ class CrossSubmitter:
                 f"Accepted extensions: {', '.join(accepted)}."
             )
         return self.submit(name, df, filename=filename, validate=validate)
+
+    def wait_until_processed(
+        self,
+        submission: Submission | UUID | str,
+        timeout: float = 300.0,
+        poll_interval: float = 2.0,
+    ) -> Submission:
+        """Wait until a Submission is in a final state.
+
+        A `rejected` or `failed` Submission is returned, not raised. Each poll
+        that finds the Submission still in progress is logged at `DEBUG` on
+        the `crossclient` logger.
+
+        Args:
+            submission (Submission | UUID | str): The Submission or its uuid.
+            timeout (float, optional): Seconds to wait before giving up.
+                Defaults to `300.0`.
+            poll_interval (float, optional): Seconds between two polls.
+                Defaults to `2.0`.
+
+        Returns:
+            Submission: The latest Submission, with its processing outcome.
+
+        Raises:
+            SubmissionTimeoutError: If no final state is reached within
+                `timeout`.
+            CrossClientError: If a poll fails.
+
+        Examples:
+            ```python
+            import logging
+
+            logging.basicConfig()
+            logging.getLogger("crossclient").setLevel(logging.DEBUG)  # show polls
+
+            submission = submitter.submit("my_contract", df)
+            try:
+                submission = submitter.wait_until_processed(submission, timeout=600)
+            except SubmissionTimeoutError as error:
+                print(f"Still '{error.last_state}' after 10 minutes.")
+            else:
+                if submission.state == "rejected":
+                    print(submission.processing_outcome)
+            ```
+        """
+        return self._client.submissions.wait_until_processed(
+            submission, timeout=timeout, poll_interval=poll_interval
+        )
 
     def validate_submission(
         self,

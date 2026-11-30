@@ -9,6 +9,14 @@ SubmissionState = Literal[
 ]
 
 
+FINAL_SUBMISSION_STATES: frozenset[SubmissionState] = frozenset(
+    # `superseded` is not expected mid-wait; it is final, so it is
+    # listed for robustness.
+    {"current", "rejected", "failed", "superseded"}
+)
+"""The states in which a Submission is no longer being processed."""
+
+
 class SubmissionContractEntryPayload(BaseModel):
     """A submission contract as the CROSS platform returns it when read by name.
 

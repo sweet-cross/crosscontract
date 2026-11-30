@@ -1,5 +1,7 @@
+import inspect
+from collections.abc import Iterator
 from pathlib import Path
-from unittest.mock import create_autospec, patch
+from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 
@@ -13,6 +15,9 @@ from tests.conftest import bound_arguments, bundle
 
 USERNAME = "testuser"
 PASSWORD = "secretpassword"
+
+# Taken before any test patches it, so its signature is the real one.
+WAIT_UNTIL_PROCESSED = SubmissionContractService.wait_until_processed
 
 
 @pytest.fixture
@@ -113,6 +118,47 @@ class TestSubmit:
         )
         assert arguments["filename"] == "my_bundle"
         assert arguments["validate"] is False
+
+
+class TestWaitUntilProcessed:
+    """The submitter passes through to the submission service."""
+
+    @pytest.fixture
+    def wait(self) -> Iterator[MagicMock]:
+        """Patch the service's `wait_until_processed`.
+
+        Yields:
+            MagicMock: The patched method.
+        """
+        with patch.object(SubmissionContractService, "wait_until_processed") as wait:
+            yield wait
+
+    def test_passes_arguments_through_and_returns_the_result(
+        self, client: CrossClient, wait: MagicMock
+    ) -> None:
+        """The arguments reach the service and its result is returned."""
+        uuid = "8f2b7c1e-3a4d-4e5f-9a6b-7c8d9e0f1a2b"
+
+        result = CrossSubmitter(client=client).wait_until_processed(
+            uuid, timeout=12.0, poll_interval=0.5
+        )
+
+        arguments = bound_arguments(WAIT_UNTIL_PROCESSED, wait.call_args)
+        assert arguments["submission"] == uuid
+        assert arguments["timeout"] == 12.0
+        assert arguments["poll_interval"] == 0.5
+        assert result is wait.return_value
+
+    @pytest.mark.parametrize("parameter", ["timeout", "poll_interval"])
+    def test_defaults_match_the_service(self, parameter: str) -> None:
+        """The submitter's defaults are the service's."""
+        submitter = inspect.signature(CrossSubmitter.wait_until_processed)
+        service = inspect.signature(WAIT_UNTIL_PROCESSED)
+
+        assert (
+            submitter.parameters[parameter].default
+            == service.parameters[parameter].default
+        )
 
 
 class TestSubmitFile:
