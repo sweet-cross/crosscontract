@@ -171,8 +171,9 @@ class CrossSubmitter:
                 bundle. Only with `validate=True`.
             pyarrow.ArrowException: The bundle cannot be written as parquet,
                 e.g. `ArrowTypeError` or `ArrowInvalid` for a column mixing
-                strings and integers. Can occur even when validation passes;
-                cast the column to one type before submitting.
+                strings and integers. With `validate=True` this is raised
+                before anything is uploaded; cast the column to one type
+                before submitting.
             CrossClientError: A request to the platform failed, e.g.
                 `ResourceNotFoundError` if no submission contract is stored
                 under `name`, or `PermissionDeniedError` if the caller may not
@@ -366,6 +367,9 @@ class CrossSubmitter:
             ValueError: A target names a contract that cannot be read.
             KeyError: A column named by a target's `filters` is absent from the
                 bundle.
+            pyarrow.ArrowException: The bundle cannot be written as parquet,
+                e.g. `ArrowTypeError` or `ArrowInvalid` for a column mixing
+                strings and integers.
             CrossClientError: A read from the CROSS platform failed, e.g.
                 `ResourceNotFoundError` if no submission contract is stored
                 under `name`.

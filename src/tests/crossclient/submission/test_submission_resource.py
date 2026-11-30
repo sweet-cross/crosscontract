@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from unittest.mock import Mock, patch
 
 import pandas as pd
+import pyarrow as pa
 import pytest
 from pydantic import ValidationError as PydanticValidationError
 
@@ -358,6 +359,55 @@ class TestSubmit:
 
         filename = self.uploaded(service)["filename"]
         assert re.fullmatch(r"submission3_\d{14}\.parquet", filename)
+
+
+class TestValidateSubmissionParquetCheck:
+    """Validation also fails for a bundle that cannot be written as parquet."""
+
+    @pytest.fixture
+    def handler(self) -> Iterator[Mock]:
+        """Replace the handler class so every schema check passes.
+
+        Yields:
+            Mock: The patched `SubmissionHandler` class.
+        """
+        with patch.object(
+            submission_resource, "SubmissionHandler", autospec=True
+        ) as handler:
+            yield handler
+
+    @pytest.fixture
+    def mixed_df(self) -> pd.DataFrame:
+        """A bundle whose `country` column mixes strings and integers.
+
+        Returns:
+            pd.DataFrame: Two rows.
+        """
+        return pd.DataFrame(
+            {
+                "variable": ["a", "a"],
+                "country": ["CH", 5],
+                "year": [2020, 2021],
+                "value": [1.0, 2.0],
+            }
+        )
+
+    def test_mixed_type_column_raises_arrow_error(
+        self, resource: SubmissionContractResource, handler: Mock, mixed_df
+    ) -> None:
+        """A column mixing str and int fails validation with an Arrow error."""
+        with pytest.raises((pa.ArrowTypeError, pa.ArrowInvalid)):
+            resource.validate_submission(mixed_df)
+
+    def test_valid_bundle_returns_the_targets_unchanged(
+        self, resource: SubmissionContractResource, handler: Mock
+    ) -> None:
+        """A writable bundle still returns the handler's target dict."""
+        df = bundle(("a", "CH", 2020, 1.0))
+
+        result = resource.validate_submission(df)
+
+        assert result is handler.return_value.validate_submission.return_value
 
 
 class TestSubmitWait:

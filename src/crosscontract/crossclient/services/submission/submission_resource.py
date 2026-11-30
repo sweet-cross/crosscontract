@@ -289,16 +289,22 @@ class SubmissionContractResource:
             ValueError: A target names a contract that cannot be read.
             KeyError: A column named by a target's `filters` is absent from the
                 bundle.
+            pyarrow.ArrowException: The bundle cannot be written as parquet,
+                e.g. `ArrowTypeError` or `ArrowInvalid` for a column mixing
+                strings and integers. Cast the column to one type first.
             CrossClientError: A read from the CROSS platform failed.
         """
         resolver = CrossContractResolver(self._service._client.contracts)
-        return SubmissionHandler(self.contract, df).validate_submission(
+        targets = SubmissionHandler(self.contract, df).validate_submission(
             resolver=resolver,
             check_existing_primary_key=check_existing_primary_key,
             check_existing_foreign_key=check_existing_foreign_key,
             check_dimension_granularity=check_dimension_granularity,
             lazy=lazy,
         )
+        # The bundle is uploaded as parquet; fail now if it cannot be written.
+        df.to_parquet(BytesIO(), index=False)
+        return targets
 
     def submit(
         self,
@@ -358,8 +364,10 @@ class SubmissionContractResource:
                 bundle. Only with `validate=True`.
             pyarrow.ArrowException: The bundle cannot be written as parquet,
                 e.g. `ArrowTypeError` or `ArrowInvalid` for a column mixing
-                strings and integers. Can occur even when validation passes;
-                cast the column to one type before submitting.
+                strings and integers. With `validate=True` this is raised
+                before anything is uploaded; with `validate=False` it can
+                occur even though the data is valid, so cast the column to
+                one type before submitting.
             CrossClientError: A request to the CROSS platform failed, e.g.
                 `PermissionDeniedError` if the caller may not submit to the
                 contract's project.
