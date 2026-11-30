@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC, datetime
 from io import BytesIO
 from typing import TYPE_CHECKING, Any
@@ -300,7 +301,13 @@ class SubmissionContractResource:
         )
 
     def submit(
-        self, df: pd.DataFrame, filename: str | None = None, validate: bool = True
+        self,
+        df: pd.DataFrame,
+        filename: str | None = None,
+        validate: bool = True,
+        wait: bool = False,
+        timeout: float = 300.0,
+        on_poll: Callable[[Submission], None] | None = None,
     ) -> Submission:
         """Validate a delivered bundle, then upload it under this submission contract.
 
@@ -312,8 +319,9 @@ class SubmissionContractResource:
 
         Validation here is advisory: the CROSS platform validates the
         submission again on ingest and can still reject it. Processing on the
-        platform is asynchronous; follow the returned submission's state with
-        `SubmissionContractService.get_submission_info`.
+        platform is asynchronous: without `wait`, the returned Submission is
+        only `received`; with `wait=True` this call returns once processing has
+        finished.
 
         Args:
             df (pd.DataFrame): The bundle as delivered.
@@ -323,9 +331,19 @@ class SubmissionContractResource:
                 e.g. `my_contract_20261017124301.parquet`.
             validate (bool, optional): Whether to validate the bundle before
                 uploading it. Defaults to `True`.
+            wait (bool, optional): Whether to wait until the platform has
+                processed the submission. Defaults to `False`.
+            timeout (float, optional): Seconds to wait before giving up. Only
+                used with `wait=True`. Defaults to `300.0`.
+            on_poll (Callable[[Submission], None] | None, optional): Called with
+                each polled Submission, the final one included. Only used with
+                `wait=True`. Defaults to `None`.
 
         Returns:
-            Submission: The created submission, in state `received`.
+            Submission: The created submission, in state `received`; with
+                `wait=True`, the Submission in its final state, with its
+                processing outcome. A `rejected` or `failed` one is returned,
+                not raised.
 
         Raises:
             SchemaValidationError: The bundle does not satisfy the submission
@@ -345,6 +363,8 @@ class SubmissionContractResource:
             CrossClientError: A request to the CROSS platform failed, e.g.
                 `PermissionDeniedError` if the caller may not submit to the
                 contract's project.
+            SubmissionTimeoutError: With `wait=True`, no final state was
+                reached within `timeout`; the upload itself has succeeded.
         """
         if filename is None:
             filename = f"{self.name}_{datetime.now(tz=UTC):%Y%m%d%H%M%S}"
@@ -353,6 +373,11 @@ class SubmissionContractResource:
         buffer = BytesIO()
         df.to_parquet(buffer, index=False)
         buffer.seek(0)
-        return self._service._upload_submission(
+        submission = self._service._upload_submission(
             self.name, buffer, f"{filename}.parquet"
+        )
+        if not wait:
+            return submission
+        return self._service.wait_until_processed(
+            submission, timeout=timeout, on_poll=on_poll
         )

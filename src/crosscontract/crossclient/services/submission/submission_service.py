@@ -1,4 +1,5 @@
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, BinaryIO
 from uuid import UUID
 
@@ -154,6 +155,7 @@ class SubmissionContractService:
         submission: Submission | UUID | str,
         timeout: float = 300.0,
         poll_interval: float = 2.0,
+        on_poll: Callable[[Submission], None] | None = None,
     ) -> Submission:
         """Poll a Submission until it is in a final state.
 
@@ -165,6 +167,9 @@ class SubmissionContractService:
                 Defaults to `300.0`.
             poll_interval (float, optional): Seconds between two polls.
                 Defaults to `2.0`.
+            on_poll (Callable[[Submission], None] | None, optional): Called with
+                each polled Submission, the final one included. Defaults to
+                `None`.
 
         Returns:
             Submission: The latest Submission, with its processing outcome.
@@ -178,6 +183,8 @@ class SubmissionContractService:
         deadline = time.monotonic() + timeout
         while True:
             latest = self.get_submission_info(uuid)
+            if on_poll is not None:
+                on_poll(latest)
             if latest.state in FINAL_SUBMISSION_STATES:
                 return latest
             remaining = deadline - time.monotonic()

@@ -694,6 +694,36 @@ class TestWaitUntilProcessed:
         assert info.call_count == 3
         assert sleeps == [7.5, 7.5]
 
+    def test_on_poll_receives_every_polled_submission_final_one_included(
+        self, service: SubmissionContractService, sleeps: list[float]
+    ) -> None:
+        """The callback gets each polled Submission, in order, the final one too."""
+        seen: list[Submission] = []
+
+        with self.polls(service, ["received", "processing", "current"]):
+            result = service.wait_until_processed(SUBMISSION_UUID, on_poll=seen.append)
+
+        assert [submission.state for submission in seen] == [
+            "received",
+            "processing",
+            "current",
+        ]
+        assert seen[-1] is result
+
+    def test_on_poll_reports_every_poll_of_a_timed_out_wait(
+        self, service: SubmissionContractService, sleeps: list[float]
+    ) -> None:
+        """A wait that times out has reported each of its polls."""
+        seen: list[Submission] = []
+
+        with self.polls(service, ["received"]) as info:
+            with pytest.raises(SubmissionTimeoutError):
+                service.wait_until_processed(
+                    SUBMISSION_UUID, timeout=10, poll_interval=3, on_poll=seen.append
+                )
+
+        assert len(seen) == info.call_count == 5
+
     def test_logs_each_non_final_poll_at_debug(
         self,
         service: SubmissionContractService,

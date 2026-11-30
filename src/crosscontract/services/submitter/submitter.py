@@ -1,12 +1,67 @@
+import time
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID
 
 import pandas as pd
 
 from crosscontract.crossclient import CrossClient, Submission
+from crosscontract.crossclient.services.submission.schemas import (
+    FINAL_SUBMISSION_STATES,
+)
 from crosscontract.handlers import read_csv_file, read_excel_bundle, read_parquet_file
 
 _EXCEL_EXTENSIONS = (".xls", ".xlsx", ".xlsm", ".ods")
+
+
+@contextmanager
+def _progress_printer(
+    verbose: bool,
+) -> Generator[Callable[[Submission], None] | None, None, None]:
+    """Provide an `on_poll` callback that prints the wait progress.
+
+    Each poll rewrites the current line with the state and the time spent in
+    it; a state change starts a new line and the final state ends its line. A
+    line still open when the block exits, e.g. on a timeout, is ended.
+
+    Args:
+        verbose (bool): Whether to print at all.
+
+    Yields:
+        Callable[[Submission], None] | None: The callback, or `None` if not
+            verbose.
+    """
+    if not verbose:
+        yield None
+        return
+
+    state: str | None = None
+    since = 0.0
+    line_open = False
+
+    def on_poll(submission: Submission) -> None:
+        """Print one progress line for a polled Submission.
+
+        Args:
+            submission (Submission): The Submission just polled.
+        """
+        nonlocal state, since, line_open
+        now = time.monotonic()
+        if submission.state != state:
+            if line_open:
+                print()
+            state, since = submission.state, now
+        minutes, seconds = divmod(int(now - since), 60)
+        spent = f"{minutes} min {seconds:02d} s" if minutes else f"{seconds} s"
+        line_open = submission.state not in FINAL_SUBMISSION_STATES
+        print(f"{submission.state:<11} after {spent}", end="\r" if line_open else "\n")
+
+    try:
+        yield on_poll
+    finally:
+        if line_open:
+            print()
 
 
 class CrossSubmitter:
@@ -61,6 +116,9 @@ class CrossSubmitter:
         df: pd.DataFrame,
         filename: str | None = None,
         validate: bool = True,
+        wait: bool = False,
+        timeout: float = 300.0,
+        verbose: bool = False,
     ) -> Submission:
         """Validate a delivered bundle, then submit it to the CROSS platform.
 
@@ -73,8 +131,9 @@ class CrossSubmitter:
 
         Validation here is advisory: the platform validates the submission
         again on ingest and can still reject it. Processing on the platform is
-        asynchronous; follow the returned submission's state with
-        `client.submissions.get_submission_info(submission.uuid)`.
+        asynchronous: without `wait`, the returned Submission is only
+        `received`; with `wait=True` this call returns once processing has
+        finished.
 
         Args:
             name (str): The name of the stored submission contract.
@@ -85,9 +144,19 @@ class CrossSubmitter:
                 e.g. `my_contract_20261017124301.parquet`.
             validate (bool, optional): Whether to validate the bundle before
                 uploading it. Defaults to `True`.
+            wait (bool, optional): Whether to wait until the platform has
+                processed the submission. Defaults to `False`.
+            timeout (float, optional): Seconds to wait before giving up. Only
+                used with `wait=True`. Defaults to `300.0`.
+            verbose (bool, optional): Whether to print the wait progress, one
+                line per state, updated in place at every poll. Only used with
+                `wait=True`. Defaults to `False`.
 
         Returns:
-            Submission: The created submission, in state `received`.
+            Submission: The created submission, in state `received`; with
+                `wait=True`, the Submission in its final state, with its
+                processing outcome. A `rejected` or `failed` one is returned,
+                not raised.
 
         Raises:
             SchemaValidationError: The bundle does not satisfy the submission
@@ -108,10 +177,19 @@ class CrossSubmitter:
                 `ResourceNotFoundError` if no submission contract is stored
                 under `name`, or `PermissionDeniedError` if the caller may not
                 submit to the contract's project.
+            SubmissionTimeoutError: With `wait=True`, no final state was
+                reached within `timeout`; the upload itself has succeeded.
         """
-        return self._client.submissions.get(name).submit(
-            df, filename=filename, validate=validate
-        )
+        resource = self._client.submissions.get(name)
+        with _progress_printer(verbose and wait) as on_poll:
+            return resource.submit(
+                df,
+                filename=filename,
+                validate=validate,
+                wait=wait,
+                timeout=timeout,
+                on_poll=on_poll,
+            )
 
     def submit_file(
         self,
@@ -119,6 +197,9 @@ class CrossSubmitter:
         path: str | Path,
         filename: str | None = None,
         validate: bool = True,
+        wait: bool = False,
+        timeout: float = 300.0,
+        verbose: bool = False,
     ) -> Submission:
         """Read a bundle from a file, then submit it to the CROSS platform.
 
@@ -136,11 +217,20 @@ class CrossSubmitter:
                 `submit`. Defaults to `None`.
             validate (bool, optional): Whether to validate the bundle before
                 uploading it. Defaults to `True`.
+            wait (bool, optional): Whether to wait until the platform has
+                processed the submission. Defaults to `False`.
+            timeout (float, optional): Seconds to wait before giving up. Only
+                used with `wait=True`. Defaults to `300.0`.
+            verbose (bool, optional): Whether to print the wait progress. Only
+                used with `wait=True`. Defaults to `False`.
 
         Returns:
-            Submission: The created submission, in state `received`.
+            Submission: The created submission, in state `received`; with
+                `wait=True`, the Submission in its final state.
 
         Raises:
+            SubmissionTimeoutError: With `wait=True`, no final state was
+                reached within `timeout`.
             ValueError: The extension of `path` is not one of the accepted ones.
             FileNotFoundError: The file does not exist.
             FileReadError: The file cannot be read in its format. Nothing is
@@ -163,13 +253,22 @@ class CrossSubmitter:
                 f"Unsupported file extension '{path.suffix}'. "
                 f"Accepted extensions: {', '.join(accepted)}."
             )
-        return self.submit(name, df, filename=filename, validate=validate)
+        return self.submit(
+            name,
+            df,
+            filename=filename,
+            validate=validate,
+            wait=wait,
+            timeout=timeout,
+            verbose=verbose,
+        )
 
     def wait_until_processed(
         self,
         submission: Submission | UUID | str,
         timeout: float = 300.0,
         poll_interval: float = 2.0,
+        verbose: bool = False,
     ) -> Submission:
         """Wait until a Submission is in a final state.
 
@@ -183,6 +282,8 @@ class CrossSubmitter:
                 Defaults to `300.0`.
             poll_interval (float, optional): Seconds between two polls.
                 Defaults to `2.0`.
+            verbose (bool, optional): Whether to print the progress, one line
+                per state, updated in place at every poll. Defaults to `False`.
 
         Returns:
             Submission: The latest Submission, with its processing outcome.
@@ -209,9 +310,13 @@ class CrossSubmitter:
                     print(submission.processing_outcome)
             ```
         """
-        return self._client.submissions.wait_until_processed(
-            submission, timeout=timeout, poll_interval=poll_interval
-        )
+        with _progress_printer(verbose) as on_poll:
+            return self._client.submissions.wait_until_processed(
+                submission,
+                timeout=timeout,
+                poll_interval=poll_interval,
+                on_poll=on_poll,
+            )
 
     def validate_submission(
         self,

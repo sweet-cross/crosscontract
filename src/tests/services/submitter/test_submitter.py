@@ -1,23 +1,28 @@
 import inspect
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 
 from crosscontract import CrossClient, CrossSubmitter
+from crosscontract.crossclient import Submission
 from crosscontract.crossclient.services import (
     SubmissionContractResource,
     SubmissionContractService,
 )
-from crosscontract.exceptions import FileReadError
+from crosscontract.exceptions import FileReadError, SubmissionTimeoutError
 from tests.conftest import bound_arguments, bundle
+from tests.crossclient.submission.conftest import submission_response
 
 USERNAME = "testuser"
 PASSWORD = "secretpassword"
 
 # Taken before any test patches it, so its signature is the real one.
 WAIT_UNTIL_PROCESSED = SubmissionContractService.wait_until_processed
+RESOURCE_SUBMIT = SubmissionContractResource.submit
+SUBMITTER_SUBMIT = CrossSubmitter.submit
 
 
 @pytest.fixture
@@ -149,16 +154,282 @@ class TestWaitUntilProcessed:
         assert arguments["poll_interval"] == 0.5
         assert result is wait.return_value
 
-    @pytest.mark.parametrize("parameter", ["timeout", "poll_interval"])
-    def test_defaults_match_the_service(self, parameter: str) -> None:
-        """The submitter's defaults are the service's."""
-        submitter = inspect.signature(CrossSubmitter.wait_until_processed)
-        service = inspect.signature(WAIT_UNTIL_PROCESSED)
 
+class TestDefaults:
+    @pytest.mark.parametrize(
+        ("method", "parameter"),
+        [
+            (CrossSubmitter.wait_until_processed, "timeout"),
+            (CrossSubmitter.wait_until_processed, "poll_interval"),
+            (CrossSubmitter.submit, "timeout"),
+            (CrossSubmitter.submit_file, "timeout"),
+            (RESOURCE_SUBMIT, "timeout"),
+        ],
+        ids=[
+            "wait_until_processed-timeout",
+            "wait_until_processed-poll_interval",
+            "submit-timeout",
+            "submit_file-timeout",
+            "resource_submit-timeout",
+        ],
+    )
+    def test_wait_defaults_match_the_service(
+        self, method: Callable, parameter: str
+    ) -> None:
+        """Every entry point that waits uses the service's defaults."""
         assert (
-            submitter.parameters[parameter].default
-            == service.parameters[parameter].default
+            inspect.signature(method).parameters[parameter].default
+            == inspect.signature(WAIT_UNTIL_PROCESSED).parameters[parameter].default
         )
+
+
+def submission_in(state: str) -> Submission:
+    """Build a `Submission` in the given state."""
+    return Submission.model_validate(submission_response(state))
+
+
+def on_poll_of(method: Any, args: tuple, kwargs: dict) -> Any:
+    """Pick the `on_poll` argument out of a call to `method`, `None` if absent.
+
+    Args:
+        method (Any): The plain function from the class, with `self`.
+        args (tuple): The positional arguments the call received, without `self`.
+        kwargs (dict): The keyword arguments the call received.
+
+    Returns:
+        Any: The `on_poll` argument, `None` if it was not passed.
+    """
+    bound = inspect.signature(method).bind(None, *args, **kwargs)
+    return bound.arguments.get("on_poll")
+
+
+def printed_states(output: str) -> list[list[str]]:
+    """Group the states printed in `output` by the line they ended up on.
+
+    A carriage return rewrites the line, so the tokens between carriage returns
+    belong to one line; a newline starts the next one.
+
+    Args:
+        output (str): The captured stdout.
+
+    Returns:
+        list[list[str]]: Per line, the state words of its rewrites, in order.
+    """
+    lines = []
+    for line in output.split("\n"):
+        states = [part.split()[0] for part in line.split("\r") if part.strip()]
+        if states:
+            lines.append(states)
+    return lines
+
+
+@pytest.fixture
+def clock() -> Iterator[list[float]]:
+    """Replace the clock with a fake one that stands still until advanced.
+
+    Yields:
+        list[float]: A one-element list holding the current fake time in
+            seconds; add to its element to let time pass.
+    """
+    now = [1000.0]
+    with (
+        patch("time.monotonic", side_effect=lambda: now[0]),
+        patch("time.perf_counter", side_effect=lambda: now[0]),
+        patch("time.time", side_effect=lambda: now[0]),
+    ):
+        yield now
+
+
+def polling(
+    clock: list[float],
+    steps: list[tuple[float, str]],
+    method: Any = RESOURCE_SUBMIT,
+    error: Exception | None = None,
+) -> Any:
+    """Build a `side_effect` that reports the given polls to `on_poll`.
+
+    Args:
+        clock (list[float]): The fake clock to advance before each poll.
+        steps (list[tuple[float, str]]): Per poll, the seconds that passed since
+            the last one and the state it found.
+        method (Any, optional): The real method the mock replaces, to find
+            `on_poll` in the call. Defaults to the resource's `submit`.
+        error (Exception | None, optional): Raised after the last poll.
+            Defaults to `None`.
+
+    Returns:
+        Any: A function to use as a mock's `side_effect`; it returns the last
+            polled `Submission`.
+    """
+
+    def side_effect(*args: Any, **kwargs: Any) -> Submission | None:
+        on_poll = on_poll_of(method, args, kwargs)
+        last = None
+        for seconds, state in steps:
+            clock[0] += seconds
+            last = submission_in(state)
+            if on_poll is not None:
+                on_poll(last)
+        if error is not None:
+            raise error
+        return last
+
+    return side_effect
+
+
+class TestSubmitWait:
+    """`wait`, `timeout` and `verbose` reach the resource's `submit`."""
+
+    @pytest.fixture
+    def resource(self):
+        return create_autospec(SubmissionContractResource, instance=True)
+
+    @pytest.fixture
+    def get(self, resource):
+        with patch.object(
+            SubmissionContractService, "get", return_value=resource
+        ) as get:
+            yield get
+
+    def test_wait_and_timeout_are_forwarded(self, client, resource, get) -> None:
+        """An explicit `wait` and `timeout` reach the resource."""
+        CrossSubmitter(client=client).submit(
+            "submission3", bundle(("a", "CH", 2020, 1.0)), wait=True, timeout=42.0
+        )
+
+        arguments = bound_arguments(RESOURCE_SUBMIT, resource.submit.call_args)
+        assert arguments["wait"] is True
+        assert arguments["timeout"] == 42.0
+
+
+class TestVerboseProgress:
+    """With `verbose=True`, the polls are printed in place, one line per state."""
+
+    @pytest.fixture
+    def resource(self):
+        return create_autospec(SubmissionContractResource, instance=True)
+
+    @pytest.fixture
+    def get(self, resource):
+        with patch.object(
+            SubmissionContractService, "get", return_value=resource
+        ) as get:
+            yield get
+
+    @pytest.fixture
+    def wait(self) -> Iterator[MagicMock]:
+        """Patch the service's `wait_until_processed`.
+
+        Yields:
+            MagicMock: The patched method.
+        """
+        with patch.object(SubmissionContractService, "wait_until_processed") as wait:
+            yield wait
+
+    @pytest.fixture
+    def df(self):
+        return bundle(("a", "CH", 2020, 1.0))
+
+    STEPS = [(0, "received"), (5, "received"), (5, "processing"), (5, "current")]
+
+    def test_submit_rewrites_the_line_per_state_and_ends_with_a_newline(
+        self, client, resource, get, df, clock, capsys
+    ) -> None:
+        """Rewrites share a line, a state change starts a new one, the end a newline."""
+        resource.submit.side_effect = polling(clock, self.STEPS)
+
+        CrossSubmitter(client=client).submit("submission3", df, wait=True, verbose=True)
+
+        output = capsys.readouterr().out
+        assert printed_states(output) == [
+            ["received", "received"],
+            ["processing"],
+            ["current"],
+        ]
+        assert output.endswith("\n")
+
+    def test_line_shows_the_time_spent_in_the_state(
+        self, client, wait, clock, capsys
+    ) -> None:
+        """A poll 102 s after the first one in the same state reads `1 min 42 s`."""
+        wait.side_effect = polling(
+            clock, [(0, "received"), (102, "received")], WAIT_UNTIL_PROCESSED
+        )
+
+        CrossSubmitter(client=client).wait_until_processed(
+            "8f2b7c1e-3a4d-4e5f-9a6b-7c8d9e0f1a2b", verbose=True
+        )
+
+        assert "1 min 42 s" in capsys.readouterr().out
+
+    def test_nothing_is_printed_by_default(
+        self, client, resource, get, wait, df, clock, capsys
+    ) -> None:
+        """Without `verbose`, neither `submit` nor `wait_until_processed` prints."""
+        resource.submit.side_effect = polling(clock, self.STEPS)
+        wait.side_effect = polling(clock, self.STEPS, WAIT_UNTIL_PROCESSED)
+        submitter = CrossSubmitter(client=client)
+
+        submitter.submit("submission3", df, wait=True)
+        submitter.wait_until_processed("8f2b7c1e-3a4d-4e5f-9a6b-7c8d9e0f1a2b")
+
+        assert capsys.readouterr().out == ""
+
+    def test_verbose_without_wait_prints_nothing(
+        self, client, resource, get, df, clock, capsys
+    ) -> None:
+        """`verbose=True` alone does not print, whatever the resource reports."""
+        resource.submit.side_effect = polling(clock, self.STEPS)
+
+        CrossSubmitter(client=client).submit("submission3", df, verbose=True)
+
+        assert capsys.readouterr().out == ""
+
+    def test_timeout_ends_the_line_before_the_error_propagates(
+        self, client, resource, get, df, clock, capsys
+    ) -> None:
+        """The in-place line is ended so a traceback starts on its own line."""
+        error = SubmissionTimeoutError("too slow", last_state="received")
+        resource.submit.side_effect = polling(
+            clock, [(0, "received"), (5, "received")], error=error
+        )
+        # `submit` reports its polls through the resource's `on_poll`.
+
+        with pytest.raises(SubmissionTimeoutError) as excinfo:
+            CrossSubmitter(client=client).submit(
+                "submission3", df, wait=True, verbose=True
+            )
+
+        assert excinfo.value is error
+        output = capsys.readouterr().out
+        assert printed_states(output) == [["received", "received"]]
+        assert output.endswith("\n")
+
+
+class TestSubmitFileWait:
+    """`submit_file` hands `wait`, `timeout` and `verbose` on to `submit`."""
+
+    @pytest.fixture
+    def submit(self):
+        with patch.object(CrossSubmitter, "submit") as submit:
+            yield submit
+
+    def test_wait_timeout_and_verbose_are_forwarded(
+        self, client, submit, tmp_path
+    ) -> None:
+        """Explicit `wait`, `timeout` and `verbose` reach `submit`."""
+        path = tmp_path / "bundle.csv"
+        path.write_bytes(b"country,value\nNA,1.5")
+
+        result = CrossSubmitter(client=client).submit_file(
+            "submission3", path, wait=True, timeout=42.0, verbose=True
+        )
+
+        arguments = bound_arguments(SUBMITTER_SUBMIT, submit.call_args)
+        assert arguments["wait"] is True
+        assert arguments["timeout"] == 42.0
+        assert arguments["verbose"] is True
+        assert result is submit.return_value
 
 
 class TestSubmitFile:
@@ -198,9 +469,12 @@ class TestSubmitFile:
             )
 
         read.assert_called_once_with(Path(filename))
-        submit.assert_called_once_with(
-            "submission3", df, filename="stem", validate=False
-        )
+        submit.assert_called_once()
+        arguments = bound_arguments(SUBMITTER_SUBMIT, submit.call_args)
+        assert arguments["name"] == "submission3"
+        assert arguments["df"] is df
+        assert arguments["filename"] == "stem"
+        assert arguments["validate"] is False
         assert result is submit.return_value
         get.assert_not_called()
 
@@ -217,7 +491,12 @@ class TestSubmitFile:
 
         get.assert_called_once_with("submission3")
         read.assert_called_once_with(resource.contract, Path(f"b{extension}"))
-        submit.assert_called_once_with("submission3", df, filename=None, validate=True)
+        submit.assert_called_once()
+        arguments = bound_arguments(SUBMITTER_SUBMIT, submit.call_args)
+        assert arguments["name"] == "submission3"
+        assert arguments["df"] is df
+        assert arguments["filename"] is None
+        assert arguments["validate"] is True
 
     @pytest.mark.parametrize("path", ["bundle.txt", "bundle", "bundle.csv.zip"])
     def test_unsupported_extension_raises_before_anything_is_fetched(
