@@ -292,7 +292,7 @@ class SubmissionContractResource:
         Validation here is advisory: the CROSS platform validates the
         submission again on ingest and can still reject it. Processing on the
         platform is asynchronous; follow the returned submission's state with
-        `SubmissionContractService.get_submission`.
+        `SubmissionContractService.get_submission_info`.
 
         Args:
             df (pd.DataFrame): The bundle as delivered.

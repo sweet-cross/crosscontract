@@ -161,17 +161,23 @@ class TestContractEndpoints:
 
 class TestSubmissionEndpoints:
     @respx.mock
-    def test_get_submission(self, service: SubmissionContractService):
-        """get_submission() reads one submission by uuid."""
+    def test_get_submission_info(self, service: SubmissionContractService) -> None:
+        """get_submission_info() reads one submission by uuid, with its outcome."""
         respx.get(f"{SUBMISSION_URL}/{SUBMISSION_UUID}").respond(
-            200, json=submission_response("current")
+            200,
+            json={
+                **submission_response("current"),
+                "processing_outcome": {"row_counts": {"gdp": 10}},
+            },
         )
 
-        submission = service.get_submission(SUBMISSION_UUID)
+        submission = service.get_submission_info(SUBMISSION_UUID)
 
         assert isinstance(submission, Submission)
         assert str(submission.uuid) == SUBMISSION_UUID
         assert submission.state == "current"
+        assert submission.processing_outcome is not None
+        assert submission.processing_outcome.row_counts == {"gdp": 10}
 
     @respx.mock
     def test_list_submissions(self, service: SubmissionContractService):
@@ -288,16 +294,16 @@ class TestErrors:
         [(404, ResourceNotFoundError), (403, PermissionDeniedError)],
     )
     @respx.mock
-    def test_get_submission_raises_mapped_error(
+    def test_get_submission_info_raises_mapped_error(
         self, service: SubmissionContractService, status: int, error: type
-    ):
+    ) -> None:
         """A failed read of a submission raises the mapped exception."""
         respx.get(f"{SUBMISSION_URL}/{SUBMISSION_UUID}").respond(
             status, json={"detail": "nope"}
         )
 
         with pytest.raises(error):
-            service.get_submission(SUBMISSION_UUID)
+            service.get_submission_info(SUBMISSION_UUID)
 
 
 def test_client_exposes_service(auth_client: CrossClient):

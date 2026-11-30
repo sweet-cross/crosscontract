@@ -73,7 +73,7 @@ class CrossSubmitter:
         Validation here is advisory: the platform validates the submission
         again on ingest and can still reject it. Processing on the platform is
         asynchronous; follow the returned submission's state with
-        `client.submissions.get_submission(submission.uuid)`.
+        `client.submissions.get_submission_info(submission.uuid)`.
 
         Args:
             name (str): The name of the stored submission contract.

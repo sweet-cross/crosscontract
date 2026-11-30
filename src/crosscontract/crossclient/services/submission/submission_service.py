@@ -128,14 +128,15 @@ class SubmissionContractService:
         )
         raise_from_response(response)
 
-    def get_submission(self, uuid: UUID | str) -> Submission:
-        """Get a submission by its uuid, e.g. to follow its processing state.
+    def get_submission_info(self, uuid: UUID | str) -> Submission:
+        """Get a Submission's metadata, state and processing outcome by its uuid.
 
         Args:
             uuid (UUID | str): The uuid of the submission.
 
         Returns:
-            Submission: The submission.
+            Submission: The submission, with `processing_outcome` filled once
+                processing has produced one.
 
         Raises:
             CrossClientError: If the request fails, e.g. `ResourceNotFoundError`
