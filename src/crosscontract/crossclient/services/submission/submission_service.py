@@ -176,7 +176,8 @@ class SubmissionContractService:
 
         Raises:
             SubmissionTimeoutError: If no final state is reached within
-                `timeout`; `last_state` holds the last state seen.
+                `timeout`; `last_state` holds the last state seen and `uuid`
+                the Submission, to keep waiting on.
             CrossClientError: If a poll fails, e.g. `ResourceNotFoundError`.
         """
         uuid = submission.uuid if isinstance(submission, Submission) else submission
@@ -192,6 +193,7 @@ class SubmissionContractService:
                 raise SubmissionTimeoutError(
                     f"Submission {uuid} did not reach a final state within "
                     f"{timeout} seconds; last state: '{latest.state}'.",
+                    uuid=str(uuid),
                     last_state=latest.state,
                 )
             logger.debug(

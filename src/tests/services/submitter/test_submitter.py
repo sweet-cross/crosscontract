@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, create_autospec, patch
 
+import pandas as pd
 import pytest
 
 from crosscontract import CrossClient, CrossSubmitter
@@ -264,6 +265,15 @@ def polling(
     """
 
     def side_effect(*args: Any, **kwargs: Any) -> Submission | None:
+        """Report each poll to the call's `on_poll`, then return or raise.
+
+        Args:
+            *args (Any): The positional arguments of the mocked call.
+            **kwargs (Any): The keyword arguments of the mocked call.
+
+        Returns:
+            Submission | None: The last polled Submission.
+        """
         on_poll = on_poll_of(method, args, kwargs)
         last = None
         for seconds, state in steps:
@@ -282,17 +292,32 @@ class TestSubmitWait:
     """`wait`, `timeout` and `verbose` reach the resource's `submit`."""
 
     @pytest.fixture
-    def resource(self):
+    def resource(self) -> MagicMock:
+        """A stand-in for the fetched submission contract resource.
+
+        Returns:
+            MagicMock: An autospec of `SubmissionContractResource`.
+        """
         return create_autospec(SubmissionContractResource, instance=True)
 
     @pytest.fixture
-    def get(self, resource):
+    def get(self, resource: MagicMock) -> Iterator[MagicMock]:
+        """Patch the service's `get` to return `resource`.
+
+        Yields:
+            MagicMock: The patched `get`.
+        """
         with patch.object(
             SubmissionContractService, "get", return_value=resource
         ) as get:
             yield get
 
-    def test_wait_and_timeout_are_forwarded(self, client, resource, get) -> None:
+    def test_wait_and_timeout_are_forwarded(
+        self,
+        client: CrossClient,
+        resource: MagicMock,
+        get: MagicMock,
+    ) -> None:
         """An explicit `wait` and `timeout` reach the resource."""
         CrossSubmitter(client=client).submit(
             "submission3", bundle(("a", "CH", 2020, 1.0)), wait=True, timeout=42.0
@@ -307,11 +332,21 @@ class TestVerboseProgress:
     """With `verbose=True`, the polls are printed in place, one line per state."""
 
     @pytest.fixture
-    def resource(self):
+    def resource(self) -> MagicMock:
+        """A stand-in for the fetched submission contract resource.
+
+        Returns:
+            MagicMock: An autospec of `SubmissionContractResource`.
+        """
         return create_autospec(SubmissionContractResource, instance=True)
 
     @pytest.fixture
-    def get(self, resource):
+    def get(self, resource: MagicMock) -> Iterator[MagicMock]:
+        """Patch the service's `get` to return `resource`.
+
+        Yields:
+            MagicMock: The patched `get`.
+        """
         with patch.object(
             SubmissionContractService, "get", return_value=resource
         ) as get:
@@ -328,13 +363,24 @@ class TestVerboseProgress:
             yield wait
 
     @pytest.fixture
-    def df(self):
+    def df(self) -> pd.DataFrame:
+        """A valid bundle.
+
+        Returns:
+            pd.DataFrame: One bundle row.
+        """
         return bundle(("a", "CH", 2020, 1.0))
 
     STEPS = [(0, "received"), (5, "received"), (5, "processing"), (5, "current")]
 
     def test_submit_rewrites_the_line_per_state_and_ends_with_a_newline(
-        self, client, resource, get, df, clock, capsys
+        self,
+        client: CrossClient,
+        resource: MagicMock,
+        get: MagicMock,
+        df: pd.DataFrame,
+        clock: list[float],
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         """Rewrites share a line, a state change starts a new one, the end a newline."""
         resource.submit.side_effect = polling(clock, self.STEPS)
@@ -350,7 +396,11 @@ class TestVerboseProgress:
         assert output.endswith("\n")
 
     def test_line_shows_the_time_spent_in_the_state(
-        self, client, wait, clock, capsys
+        self,
+        client: CrossClient,
+        wait: MagicMock,
+        clock: list[float],
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         """A poll 102 s after the first one in the same state reads `1 min 42 s`."""
         wait.side_effect = polling(
@@ -364,7 +414,14 @@ class TestVerboseProgress:
         assert "1 min 42 s" in capsys.readouterr().out
 
     def test_nothing_is_printed_by_default(
-        self, client, resource, get, wait, df, clock, capsys
+        self,
+        client: CrossClient,
+        resource: MagicMock,
+        get: MagicMock,
+        wait: MagicMock,
+        df: pd.DataFrame,
+        clock: list[float],
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         """Without `verbose`, neither `submit` nor `wait_until_processed` prints."""
         resource.submit.side_effect = polling(clock, self.STEPS)
@@ -377,7 +434,13 @@ class TestVerboseProgress:
         assert capsys.readouterr().out == ""
 
     def test_verbose_without_wait_prints_nothing(
-        self, client, resource, get, df, clock, capsys
+        self,
+        client: CrossClient,
+        resource: MagicMock,
+        get: MagicMock,
+        df: pd.DataFrame,
+        clock: list[float],
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         """`verbose=True` alone does not print, whatever the resource reports."""
         resource.submit.side_effect = polling(clock, self.STEPS)
@@ -387,10 +450,20 @@ class TestVerboseProgress:
         assert capsys.readouterr().out == ""
 
     def test_timeout_ends_the_line_before_the_error_propagates(
-        self, client, resource, get, df, clock, capsys
+        self,
+        client: CrossClient,
+        resource: MagicMock,
+        get: MagicMock,
+        df: pd.DataFrame,
+        clock: list[float],
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         """The in-place line is ended so a traceback starts on its own line."""
-        error = SubmissionTimeoutError("too slow", last_state="received")
+        error = SubmissionTimeoutError(
+            "too slow",
+            uuid="8f2b7c1e-3a4d-4e5f-9a6b-7c8d9e0f1a2b",
+            last_state="received",
+        )
         resource.submit.side_effect = polling(
             clock, [(0, "received"), (5, "received")], error=error
         )
@@ -411,12 +484,20 @@ class TestSubmitFileWait:
     """`submit_file` hands `wait`, `timeout` and `verbose` on to `submit`."""
 
     @pytest.fixture
-    def submit(self):
+    def submit(self) -> Iterator[MagicMock]:
+        """Patch the submitter's `submit`.
+
+        Yields:
+            MagicMock: The patched method.
+        """
         with patch.object(CrossSubmitter, "submit") as submit:
             yield submit
 
     def test_wait_timeout_and_verbose_are_forwarded(
-        self, client, submit, tmp_path
+        self,
+        client: CrossClient,
+        submit: MagicMock,
+        tmp_path: Path,
     ) -> None:
         """Explicit `wait`, `timeout` and `verbose` reach `submit`."""
         path = tmp_path / "bundle.csv"

@@ -372,7 +372,8 @@ class SubmissionContractResource:
                 `PermissionDeniedError` if the caller may not submit to the
                 contract's project.
             SubmissionTimeoutError: With `wait=True`, no final state was
-                reached within `timeout`; the upload itself has succeeded.
+                reached within `timeout`. The upload itself has succeeded;
+                keep waiting with `wait_until_processed(error.uuid)`.
         """
         if filename is None:
             filename = f"{self.name}_{datetime.now(tz=UTC):%Y%m%d%H%M%S}"

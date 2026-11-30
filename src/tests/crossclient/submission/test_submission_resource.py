@@ -393,7 +393,10 @@ class TestValidateSubmissionParquetCheck:
         )
 
     def test_mixed_type_column_raises_arrow_error(
-        self, resource: SubmissionContractResource, handler: Mock, mixed_df
+        self,
+        resource: SubmissionContractResource,
+        handler: Mock,
+        mixed_df: pd.DataFrame,
     ) -> None:
         """A column mixing str and int fails validation with an Arrow error."""
         with pytest.raises((pa.ArrowTypeError, pa.ArrowInvalid)):
@@ -435,7 +438,11 @@ class TestSubmitWait:
             yield validate
 
     def test_without_wait_returns_the_upload_and_never_polls(
-        self, resource: SubmissionContractResource, service: Mock, df, validate
+        self,
+        resource: SubmissionContractResource,
+        service: Mock,
+        df: pd.DataFrame,
+        validate: Mock,
     ) -> None:
         """Without `wait`, the upload's result is returned; `on_poll` is not used."""
         calls: list[Submission] = []
@@ -447,7 +454,11 @@ class TestSubmitWait:
         assert calls == []
 
     def test_wait_returns_what_wait_until_processed_returns(
-        self, resource: SubmissionContractResource, service: Mock, df, validate
+        self,
+        resource: SubmissionContractResource,
+        service: Mock,
+        df: pd.DataFrame,
+        validate: Mock,
     ) -> None:
         """With `wait=True`, the processed Submission is returned, not the upload's."""
         result = resource.submit(df, wait=True)
@@ -456,7 +467,11 @@ class TestSubmitWait:
         assert result is not service._upload_submission.return_value
 
     def test_waits_on_the_uploaded_submission_after_the_upload(
-        self, resource: SubmissionContractResource, service: Mock, df, validate
+        self,
+        resource: SubmissionContractResource,
+        service: Mock,
+        df: pd.DataFrame,
+        validate: Mock,
     ) -> None:
         """The upload is waited on afterwards, with `timeout` and `on_poll`."""
         order: list[str] = []

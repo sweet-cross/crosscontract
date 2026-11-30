@@ -68,8 +68,9 @@ class CrossSubmitter:
     """The data provider's entry point to the CROSS platform.
 
     The write-side counterpart of `CrossReader`, constructed the same way.
-    Every method takes the name of a submission contract stored on the
-    platform. To validate a local `SubmissionContract`, use
+    Validating and submitting take the name of a submission contract stored on
+    the platform; following a Submission afterwards takes the Submission or its
+    uuid. To validate a local `SubmissionContract`, use
     `SubmissionHandler(contract, df).validate_submission(resolver)`; before
     creating it on the platform, `contract.validate_references(resolver)` also
     checks that every target's contract declares the `replace_key` columns.
@@ -214,7 +215,8 @@ class CrossSubmitter:
                 under `name`, or `PermissionDeniedError` if the caller may not
                 submit to the contract's project.
             SubmissionTimeoutError: With `wait=True`, no final state was
-                reached within `timeout`; the upload itself has succeeded.
+                reached within `timeout`. The upload itself has succeeded;
+                keep waiting with `wait_until_processed(error.uuid)`.
         """
         resource = self._client.submissions.get(name)
         with _progress_printer(verbose and wait) as on_poll:
@@ -266,7 +268,8 @@ class CrossSubmitter:
 
         Raises:
             SubmissionTimeoutError: With `wait=True`, no final state was
-                reached within `timeout`.
+                reached within `timeout`. The upload itself has succeeded;
+                keep waiting with `wait_until_processed(error.uuid)`.
             ValueError: The extension of `path` is not one of the accepted ones.
             FileNotFoundError: The file does not exist.
             FileReadError: The file cannot be read in its format. Nothing is

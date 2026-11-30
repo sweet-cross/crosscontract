@@ -1,7 +1,8 @@
 import io
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Generator, Iterator
+from contextlib import contextmanager
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.policy import default
@@ -16,9 +17,7 @@ import respx
 
 from crosscontract.contracts.submission import SubmissionContract
 from crosscontract.crossclient import CrossClient
-from crosscontract.crossclient.services.submission.schemas import (
-    Submission,
-)
+from crosscontract.crossclient.services.submission.schemas import Submission
 from crosscontract.crossclient.services.submission.submission_resource import (
     SubmissionContractResource,
 )
@@ -622,7 +621,14 @@ class TestGetProjectCurrentSubmissions:
 
 
 def submission_in(state: str) -> Submission:
-    """Build a `Submission` in the given state."""
+    """Build a `Submission` in the given state.
+
+    Args:
+        state (str): The state of the Submission.
+
+    Returns:
+        Submission: The Submission, otherwise as `submission_response` builds it.
+    """
     return Submission.model_validate(submission_response(state))
 
 
@@ -638,6 +644,11 @@ class TestWaitUntilProcessed:
         slept: list[float] = []
 
         def fake_sleep(seconds: float) -> None:
+            """Record the sleep and advance the fake clock.
+
+            Args:
+                seconds (float): The duration asked for.
+            """
             slept.append(seconds)
             now[0] += seconds
 
@@ -648,33 +659,45 @@ class TestWaitUntilProcessed:
             yield slept
 
     @staticmethod
-    def polls(service: SubmissionContractService, states: list[str]) -> Any:
-        """Patch `get_submission_info` to return the given states in turn.
+    @contextmanager
+    def polls(states: list[str]) -> Generator[respx.Route, None, None]:
+        """Mock the submission endpoint to return the given states in turn.
 
         The last state repeats; more than 200 polls fail the test.
 
         Args:
-            service (SubmissionContractService): The service to patch.
             states (list[str]): The states the polls return, in order.
 
-        Returns:
-            Any: The patcher, to be used as a context manager.
+        Yields:
+            respx.Route: The mocked route, to count the polls.
         """
         calls = {"n": 0}
 
-        def info(*args: Any, **kwargs: Any) -> Submission:
+        def respond(request: httpx.Request) -> httpx.Response:
+            """Answer one poll with the next state.
+
+            Args:
+                request (httpx.Request): The poll request.
+
+            Returns:
+                httpx.Response: The Submission in the next state.
+            """
             calls["n"] += 1
             assert calls["n"] < 200, "polled without end"
-            return submission_in(states[min(calls["n"], len(states)) - 1])
+            state = states[min(calls["n"], len(states)) - 1]
+            return httpx.Response(200, json=submission_response(state))
 
-        return patch.object(service, "get_submission_info", side_effect=info)
+        with respx.mock:
+            route = respx.get(f"{SUBMISSION_URL}/{SUBMISSION_UUID}")
+            route.side_effect = respond
+            yield route
 
     @pytest.mark.parametrize("state", ["current", "rejected", "failed", "superseded"])
     def test_final_state_on_first_poll_returns_without_sleeping(
         self, service: SubmissionContractService, sleeps: list[float], state: str
     ) -> None:
         """Each final state ends the wait at once and is returned, not raised."""
-        with self.polls(service, [state]) as info:
+        with self.polls([state]) as info:
             result = service.wait_until_processed(SUBMISSION_UUID)
 
         assert result.state == state
@@ -685,7 +708,7 @@ class TestWaitUntilProcessed:
         self, service: SubmissionContractService, sleeps: list[float]
     ) -> None:
         """Non-final states are polled past, `poll_interval` apart."""
-        with self.polls(service, ["received", "processing", "current"]) as info:
+        with self.polls(["received", "processing", "current"]) as info:
             result = service.wait_until_processed(
                 SUBMISSION_UUID, timeout=100, poll_interval=7.5
             )
@@ -700,7 +723,7 @@ class TestWaitUntilProcessed:
         """The callback gets each polled Submission, in order, the final one too."""
         seen: list[Submission] = []
 
-        with self.polls(service, ["received", "processing", "current"]):
+        with self.polls(["received", "processing", "current"]):
             result = service.wait_until_processed(SUBMISSION_UUID, on_poll=seen.append)
 
         assert [submission.state for submission in seen] == [
@@ -716,7 +739,7 @@ class TestWaitUntilProcessed:
         """A wait that times out has reported each of its polls."""
         seen: list[Submission] = []
 
-        with self.polls(service, ["received"]) as info:
+        with self.polls(["received"]) as info:
             with pytest.raises(SubmissionTimeoutError):
                 service.wait_until_processed(
                     SUBMISSION_UUID, timeout=10, poll_interval=3, on_poll=seen.append
@@ -733,7 +756,7 @@ class TestWaitUntilProcessed:
         """Each poll that finds a non-final state logs that state at DEBUG."""
         with (
             caplog.at_level(logging.DEBUG, logger="crossclient"),
-            self.polls(service, ["received", "processing", "current"]),
+            self.polls(["received", "processing", "current"]),
         ):
             service.wait_until_processed(SUBMISSION_UUID, poll_interval=2.0)
 
@@ -762,27 +785,29 @@ class TestWaitUntilProcessed:
         ids=["submission", "uuid", "str"],
     )
     def test_accepts_submission_uuid_or_str(
-        self, service: SubmissionContractService, sleeps: list[float], make_argument
+        self,
+        service: SubmissionContractService,
+        sleeps: list[float],
+        make_argument: Callable[[], Submission | UUID | str],
     ) -> None:
         """A Submission, a UUID and a str all poll the same uuid."""
-        with self.polls(service, ["current"]) as info:
+        with self.polls(["current"]) as route:
             service.wait_until_processed(make_argument())
 
-        call = info.call_args
-        polled = call.args[0] if call.args else call.kwargs["uuid"]
-        assert str(polled) == SUBMISSION_UUID
+        assert route.call_count == 1
 
     def test_times_out_after_timeout_naming_the_last_state(
         self, service: SubmissionContractService, sleeps: list[float]
     ) -> None:
         """Without a final state in `timeout` seconds, the error names the last."""
-        with self.polls(service, ["received", "processing"]):
+        with self.polls(["received", "processing"]):
             with pytest.raises(SubmissionTimeoutError) as excinfo:
                 service.wait_until_processed(
                     SUBMISSION_UUID, timeout=10, poll_interval=3
                 )
 
         assert excinfo.value.last_state == "processing"
+        assert excinfo.value.uuid == SUBMISSION_UUID
         assert "processing" in str(excinfo.value)
         assert isinstance(excinfo.value, TimeoutError)
         assert sleeps == [3, 3, 3, 1]
@@ -790,17 +815,14 @@ class TestWaitUntilProcessed:
     def test_client_error_propagates_unchanged(
         self, service: SubmissionContractService, sleeps: list[float]
     ) -> None:
-        """A `CrossClientError` from a poll is not wrapped or swallowed."""
-        error = ResourceNotFoundError("gone")
-        with patch.object(
-            service,
-            "get_submission_info",
-            side_effect=[submission_in("processing"), error],
-        ):
-            with pytest.raises(ResourceNotFoundError) as excinfo:
+        """A failing poll raises its `CrossClientError`, not wrapped or swallowed."""
+        with respx.mock:
+            respx.get(f"{SUBMISSION_URL}/{SUBMISSION_UUID}").side_effect = [
+                httpx.Response(200, json=submission_response("processing")),
+                httpx.Response(404, json={"detail": "gone"}),
+            ]
+            with pytest.raises(ResourceNotFoundError):
                 service.wait_until_processed(SUBMISSION_UUID)
-
-        assert excinfo.value is error
 
 
 def test_client_exposes_service(auth_client: CrossClient):
