@@ -332,8 +332,10 @@ class CrossSubmitter:
 
         Args:
             submission (Submission | UUID | str): The Submission or its uuid.
-            timeout (float, optional): Seconds to wait before giving up.
-                Defaults to `300.0`.
+            timeout (float, optional): Seconds to wait before giving up. It
+                bounds the waiting between polls: a poll already in flight at
+                the deadline is completed, and a final state it returns is
+                returned. Defaults to `300.0`.
             poll_interval (float, optional): Seconds between two polls.
                 Defaults to `2.0`.
             verbose (bool, optional): Whether to print the progress, one line
