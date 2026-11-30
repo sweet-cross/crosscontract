@@ -146,6 +146,49 @@ class SubmissionContractService:
         raise_from_response(response)
         return Submission.model_validate(response.json())
 
+    def get_submission_file(self, uuid: UUID | str) -> bytes:
+        """Download a Submission's original file, exactly as uploaded.
+
+        Args:
+            uuid (UUID | str): The uuid of the submission.
+
+        Returns:
+            bytes: The content of the uploaded file.
+
+        Raises:
+            CrossClientError: If the request fails, e.g. `ResourceNotFoundError`
+                if no submission with that uuid exists, or `PermissionDeniedError`
+                if the caller may not read it.
+        """
+        response = self._client.get(f"{self._route}/{uuid}/data")
+        raise_from_response(response)
+        return response.content
+
+    def delete_submission(self, uuid: UUID | str, delete_current: bool = False) -> None:
+        """Delete a Submission: its record and files, and with `delete_current`
+        its rows.
+
+        Without `delete_current`, only `rejected`, `failed` or `superseded`
+        Submissions are deleted; a `received` or `processing` one gives a
+        `ConflictError`. With `delete_current=True` a `current` Submission is
+        deleted too: its rows are removed from every target, and the
+        predecessor is not restored. Only a Manager or superuser may delete.
+
+        Args:
+            uuid (UUID | str): The uuid of the submission.
+            delete_current (bool, optional): Also allow deleting a `current`
+                Submission. Defaults to `False`.
+
+        Raises:
+            CrossClientError: If the request fails, e.g. `ConflictError` if the
+                state does not allow deletion, `PermissionDeniedError` if the
+                caller is not a Manager, or `ResourceNotFoundError` if no
+                submission with that uuid exists.
+        """
+        params = {"delete_current": "true"} if delete_current else None
+        response = self._client.delete(f"{self._route}/{uuid}", params=params)
+        raise_from_response(response)
+
     def list_submissions(self, name: str) -> list[Submission]:
         """List every submission of a submission contract, oldest first.
 

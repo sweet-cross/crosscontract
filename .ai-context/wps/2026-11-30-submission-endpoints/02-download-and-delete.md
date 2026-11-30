@@ -19,7 +19,8 @@ class SubmissionContractService:
 ```
 
 ## Acceptance criteria
-- [ ] `get_submission_file` returns the response body unchanged.
+- [ ] `get_submission_file` calls `GET /submission/{uuid}/data` and returns the response
+  body unchanged.
 - [ ] `delete_submission` sends `DELETE /submission/{uuid}`, with no `delete_current`
   parameter unless `delete_current=True`.
 - [ ] A 409 raises `ConflictError`, a 403 `PermissionDeniedError`, a 404

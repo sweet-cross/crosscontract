@@ -22,6 +22,7 @@ from crosscontract.exceptions import (
     ConflictError,
     PermissionDeniedError,
     ResourceNotFoundError,
+    ServerError,
 )
 
 from .conftest import entry_response, metadata_response, submission_response
@@ -304,6 +305,82 @@ class TestErrors:
 
         with pytest.raises(error):
             service.get_submission_info(SUBMISSION_UUID)
+
+
+class TestGetSubmissionFile:
+    @respx.mock
+    def test_returns_the_body_unchanged(
+        self, service: SubmissionContractService
+    ) -> None:
+        """get_submission_file() returns the response body byte for byte."""
+        body = b"PAR1\x00\xff\xfe binary \r\n bytes"
+        respx.get(f"{SUBMISSION_URL}/{SUBMISSION_UUID}/data").respond(200, content=body)
+
+        assert service.get_submission_file(SUBMISSION_UUID) == body
+
+    @pytest.mark.parametrize(
+        "status, error",
+        [
+            (404, ResourceNotFoundError),
+            (403, PermissionDeniedError),
+            (500, ServerError),
+        ],
+    )
+    @respx.mock
+    def test_failed_download_raises_mapped_error(
+        self, service: SubmissionContractService, status: int, error: type
+    ) -> None:
+        """A failed download raises the mapped exception."""
+        respx.get(f"{SUBMISSION_URL}/{SUBMISSION_UUID}/data").respond(
+            status, json={"detail": "nope"}
+        )
+
+        with pytest.raises(error):
+            service.get_submission_file(SUBMISSION_UUID)
+
+
+class TestDeleteSubmission:
+    @respx.mock
+    def test_deletes_without_delete_current_by_default(
+        self, service: SubmissionContractService
+    ) -> None:
+        """delete_submission() sends DELETE with no delete_current parameter."""
+        route = respx.delete(f"{SUBMISSION_URL}/{SUBMISSION_UUID}").respond(204)
+
+        assert service.delete_submission(SUBMISSION_UUID) is None
+        assert route.called
+        assert "delete_current" not in route.calls.last.request.url.params
+
+    @respx.mock
+    def test_delete_current_sends_the_parameter(
+        self, service: SubmissionContractService
+    ) -> None:
+        """delete_current=True sends delete_current=true."""
+        route = respx.delete(f"{SUBMISSION_URL}/{SUBMISSION_UUID}").respond(204)
+
+        service.delete_submission(SUBMISSION_UUID, delete_current=True)
+
+        assert route.calls.last.request.url.params.get("delete_current") == "true"
+
+    @pytest.mark.parametrize(
+        "status, error",
+        [
+            (409, ConflictError),
+            (403, PermissionDeniedError),
+            (404, ResourceNotFoundError),
+        ],
+    )
+    @respx.mock
+    def test_failed_delete_raises_mapped_error(
+        self, service: SubmissionContractService, status: int, error: type
+    ) -> None:
+        """A rejected delete raises the mapped exception."""
+        respx.delete(f"{SUBMISSION_URL}/{SUBMISSION_UUID}").respond(
+            status, json={"detail": "nope"}
+        )
+
+        with pytest.raises(error):
+            service.delete_submission(SUBMISSION_UUID)
 
 
 def test_client_exposes_service(auth_client: CrossClient):
