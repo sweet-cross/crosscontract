@@ -23,6 +23,7 @@ PASSWORD = "secretpassword"
 WAIT_UNTIL_PROCESSED = SubmissionContractService.wait_until_processed
 RESOURCE_SUBMIT = SubmissionContractResource.submit
 SUBMITTER_SUBMIT = CrossSubmitter.submit
+VALIDATE_SUBMISSION = CrossSubmitter.validate_submission
 
 
 @pytest.fixture
@@ -586,3 +587,54 @@ class TestValidateSubmission:
             check_dimension_granularity=False,
             lazy=False,
         )
+
+
+class TestValidateSubmissionFile:
+    """The file is read as `submit_file` reads it, then validated, never uploaded."""
+
+    @pytest.fixture
+    def validate(self) -> Iterator[MagicMock]:
+        """Patch the submitter's `validate_submission`.
+
+        Yields:
+            MagicMock: The patched method.
+        """
+        with patch.object(CrossSubmitter, "validate_submission") as validate:
+            yield validate
+
+    def test_read_frame_and_flags_reach_validate_submission(
+        self, client: CrossClient, validate: MagicMock, tmp_path: Path
+    ) -> None:
+        """The frame read from disk and every flag reach `validate_submission`."""
+        path = tmp_path / "bundle.csv"
+        path.write_bytes(b"country,value\nNA,1.5")
+
+        result = CrossSubmitter(client=client).validate_submission_file(
+            "submission3",
+            path,
+            check_existing_primary_key=True,
+            check_existing_foreign_key=False,
+            check_dimension_granularity=False,
+            lazy=False,
+        )
+
+        arguments = bound_arguments(VALIDATE_SUBMISSION, validate.call_args)
+        assert arguments["name"] == "submission3"
+        assert arguments["df"].loc[0, "country"] == "NA"
+        assert arguments["df"].loc[0, "value"] == 1.5
+        assert arguments["check_existing_primary_key"] is True
+        assert arguments["check_existing_foreign_key"] is False
+        assert arguments["check_dimension_granularity"] is False
+        assert arguments["lazy"] is False
+        assert result is validate.return_value
+
+    def test_unsupported_extension_raises_before_validating(
+        self, client: CrossClient, validate: MagicMock
+    ) -> None:
+        """An unaccepted extension raises `ValueError`; nothing is validated."""
+        with pytest.raises(ValueError, match="Unsupported file extension"):
+            CrossSubmitter(client=client).validate_submission_file(
+                "submission3", Path("bundle.json")
+            )
+
+        validate.assert_not_called()

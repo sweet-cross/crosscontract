@@ -110,6 +110,41 @@ class CrossSubmitter:
 
         self._client = client
 
+    def _read_bundle_file(self, name: str, path: str | Path) -> pd.DataFrame:
+        """Read a bundle from a file with the reader for its extension.
+
+        The extension is compared case-insensitively: `.csv`, `.parquet`, or
+        `.xls`, `.xlsx`, `.xlsm` and `.ods` for an Excel workbook, which is read
+        as the submission contract stored under `name` describes.
+
+        Args:
+            name (str): The name of the stored submission contract.
+            path (str | Path): The path of the file to read.
+
+        Returns:
+            pd.DataFrame: The bundle as read from the file.
+
+        Raises:
+            ValueError: The extension of `path` is not one of the accepted ones.
+            FileNotFoundError: The file does not exist.
+            FileReadError: The file cannot be read in its format.
+            CrossClientError: Fetching the submission contract for an Excel
+                workbook failed.
+        """
+        path = Path(path)
+        extension = path.suffix.lower()
+        if extension == ".csv":
+            return read_csv_file(path)
+        if extension == ".parquet":
+            return read_parquet_file(path)
+        if extension in _EXCEL_EXTENSIONS:
+            return read_excel_bundle(self._client.submissions.get(name).contract, path)
+        accepted = [".csv", ".parquet", *_EXCEL_EXTENSIONS]
+        raise ValueError(
+            f"Unsupported file extension '{path.suffix}'. "
+            f"Accepted extensions: {', '.join(accepted)}."
+        )
+
     def submit(
         self,
         name: str,
@@ -240,23 +275,9 @@ class CrossSubmitter:
                 `ResourceNotFoundError` if no submission contract is stored
                 under `name`.
         """
-        path = Path(path)
-        extension = path.suffix.lower()
-        if extension == ".csv":
-            df = read_csv_file(path)
-        elif extension == ".parquet":
-            df = read_parquet_file(path)
-        elif extension in _EXCEL_EXTENSIONS:
-            df = read_excel_bundle(self._client.submissions.get(name).contract, path)
-        else:
-            accepted = [".csv", ".parquet", *_EXCEL_EXTENSIONS]
-            raise ValueError(
-                f"Unsupported file extension '{path.suffix}'. "
-                f"Accepted extensions: {', '.join(accepted)}."
-            )
         return self.submit(
             name,
-            df,
+            self._read_bundle_file(name, path),
             filename=filename,
             validate=validate,
             wait=wait,
@@ -376,6 +397,63 @@ class CrossSubmitter:
         """
         return self._client.submissions.get(name).validate_submission(
             df=df,
+            check_existing_primary_key=check_existing_primary_key,
+            check_existing_foreign_key=check_existing_foreign_key,
+            check_dimension_granularity=check_dimension_granularity,
+            lazy=lazy,
+        )
+
+    def validate_submission_file(
+        self,
+        name: str,
+        path: str | Path,
+        check_existing_primary_key: bool = False,
+        check_existing_foreign_key: bool = True,
+        check_dimension_granularity: bool = True,
+        lazy: bool = True,
+    ) -> dict[str, pd.DataFrame]:
+        """Read a bundle from a file, then validate it against a stored contract.
+
+        Reads the file as `submit_file` does, then hands the frame to
+        `validate_submission`. Nothing is uploaded. Raises what `submit_file`
+        would raise before uploading.
+
+        Args:
+            name (str): The name of the stored submission contract.
+            path (str | Path): The path of the file to read.
+            check_existing_primary_key (bool): As in `validate_submission`.
+                Defaults to False.
+            check_existing_foreign_key (bool): As in `validate_submission`.
+                Defaults to True.
+            check_dimension_granularity (bool): As in `validate_submission`.
+                Defaults to True.
+            lazy (bool): As in `validate_submission`. Defaults to True.
+
+        Returns:
+            dict[str, pd.DataFrame]: The validated, coerced target data, keyed
+                by target name.
+
+        Raises:
+            ValueError: The extension of `path` is not one of the accepted
+                ones, or a target names a contract that cannot be read.
+            FileNotFoundError: The file does not exist.
+            FileReadError: The file cannot be read in its format.
+            SchemaValidationError: The bundle does not satisfy the submission
+                contract's own schema.
+            UnclaimedRowsError: The bundle holds rows no target claims.
+            TargetValidationError: At least one target's data failed.
+            KeyError: A column named by a target's `filters` is absent from the
+                bundle.
+            pyarrow.ArrowException: The bundle cannot be written as parquet,
+                e.g. `ArrowTypeError` or `ArrowInvalid` for a column mixing
+                strings and integers.
+            CrossClientError: A read from the CROSS platform failed, e.g.
+                `ResourceNotFoundError` if no submission contract is stored
+                under `name`.
+        """
+        return self.validate_submission(
+            name,
+            self._read_bundle_file(name, path),
             check_existing_primary_key=check_existing_primary_key,
             check_existing_foreign_key=check_existing_foreign_key,
             check_dimension_granularity=check_dimension_granularity,
