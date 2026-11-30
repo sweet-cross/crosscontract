@@ -15,7 +15,7 @@ from crosscontract.crossclient.services import (
 )
 from crosscontract.exceptions import FileReadError, SubmissionTimeoutError
 from tests.conftest import bound_arguments, bundle
-from tests.crossclient.submission.conftest import submission_response
+from tests.crossclient.submission.conftest import submission_in
 
 USERNAME = "testuser"
 PASSWORD = "secretpassword"
@@ -185,11 +185,6 @@ class TestDefaults:
         )
 
 
-def submission_in(state: str) -> Submission:
-    """Build a `Submission` in the given state."""
-    return Submission.model_validate(submission_response(state))
-
-
 def on_poll_of(method: Any, args: tuple, kwargs: dict) -> Any:
     """Pick the `on_poll` argument out of a call to `method`, `None` if absent.
 
@@ -203,6 +198,27 @@ def on_poll_of(method: Any, args: tuple, kwargs: dict) -> Any:
     """
     bound = inspect.signature(method).bind(None, *args, **kwargs)
     return bound.arguments.get("on_poll")
+
+
+@pytest.fixture
+def resource() -> MagicMock:
+    """A stand-in for the fetched submission contract resource.
+
+    Returns:
+        MagicMock: An autospec of `SubmissionContractResource`.
+    """
+    return create_autospec(SubmissionContractResource, instance=True)
+
+
+@pytest.fixture
+def get(resource: MagicMock) -> Iterator[MagicMock]:
+    """Patch the service's `get` to return `resource`.
+
+    Yields:
+        MagicMock: The patched `get`.
+    """
+    with patch.object(SubmissionContractService, "get", return_value=resource) as get:
+        yield get
 
 
 def printed_states(output: str) -> list[list[str]]:
@@ -236,8 +252,6 @@ def clock() -> Iterator[list[float]]:
     now = [1000.0]
     with (
         patch("time.monotonic", side_effect=lambda: now[0]),
-        patch("time.perf_counter", side_effect=lambda: now[0]),
-        patch("time.time", side_effect=lambda: now[0]),
     ):
         yield now
 
@@ -291,27 +305,6 @@ def polling(
 class TestSubmitWait:
     """`wait`, `timeout` and `verbose` reach the resource's `submit`."""
 
-    @pytest.fixture
-    def resource(self) -> MagicMock:
-        """A stand-in for the fetched submission contract resource.
-
-        Returns:
-            MagicMock: An autospec of `SubmissionContractResource`.
-        """
-        return create_autospec(SubmissionContractResource, instance=True)
-
-    @pytest.fixture
-    def get(self, resource: MagicMock) -> Iterator[MagicMock]:
-        """Patch the service's `get` to return `resource`.
-
-        Yields:
-            MagicMock: The patched `get`.
-        """
-        with patch.object(
-            SubmissionContractService, "get", return_value=resource
-        ) as get:
-            yield get
-
     def test_wait_and_timeout_are_forwarded(
         self,
         client: CrossClient,
@@ -330,27 +323,6 @@ class TestSubmitWait:
 
 class TestVerboseProgress:
     """With `verbose=True`, the polls are printed in place, one line per state."""
-
-    @pytest.fixture
-    def resource(self) -> MagicMock:
-        """A stand-in for the fetched submission contract resource.
-
-        Returns:
-            MagicMock: An autospec of `SubmissionContractResource`.
-        """
-        return create_autospec(SubmissionContractResource, instance=True)
-
-    @pytest.fixture
-    def get(self, resource: MagicMock) -> Iterator[MagicMock]:
-        """Patch the service's `get` to return `resource`.
-
-        Yields:
-            MagicMock: The patched `get`.
-        """
-        with patch.object(
-            SubmissionContractService, "get", return_value=resource
-        ) as get:
-            yield get
 
     @pytest.fixture
     def wait(self) -> Iterator[MagicMock]:
@@ -412,6 +384,27 @@ class TestVerboseProgress:
         )
 
         assert "1 min 42 s" in capsys.readouterr().out
+
+    def test_final_line_shows_the_total_wait(
+        self,
+        client: CrossClient,
+        wait: MagicMock,
+        clock: list[float],
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """The final state's line shows the time since the first poll."""
+        wait.side_effect = polling(
+            clock,
+            [(0, "received"), (60, "processing"), (68, "current")],
+            WAIT_UNTIL_PROCESSED,
+        )
+
+        CrossSubmitter(client=client).wait_until_processed(
+            "8f2b7c1e-3a4d-4e5f-9a6b-7c8d9e0f1a2b", verbose=True
+        )
+
+        last_line = capsys.readouterr().out.rstrip("\n").split("\n")[-1]
+        assert last_line == "current     after 2 min 08 s in total"
 
     def test_nothing_is_printed_by_default(
         self,

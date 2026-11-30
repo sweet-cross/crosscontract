@@ -32,7 +32,12 @@ from crosscontract.exceptions import (
     SubmissionTimeoutError,
 )
 
-from .conftest import entry_response, metadata_response, submission_response
+from .conftest import (
+    entry_response,
+    metadata_response,
+    submission_in,
+    submission_response,
+)
 
 API_URL = "https://api.example.com/api/v1"
 SUBMISSION_URL = f"{API_URL}/submission"
@@ -618,18 +623,6 @@ class TestGetProjectCurrentSubmissions:
 
         with pytest.raises(ResourceNotFoundError):
             service.get_project_current_submissions("project1")
-
-
-def submission_in(state: str) -> Submission:
-    """Build a `Submission` in the given state.
-
-    Args:
-        state (str): The state of the Submission.
-
-    Returns:
-        Submission: The Submission, otherwise as `submission_response` builds it.
-    """
-    return Submission.model_validate(submission_response(state))
 
 
 class TestWaitUntilProcessed:

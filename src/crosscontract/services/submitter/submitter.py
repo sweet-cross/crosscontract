@@ -22,8 +22,9 @@ def _progress_printer(
     """Provide an `on_poll` callback that prints the wait progress.
 
     Each poll rewrites the current line with the state and the time spent in
-    it; a state change starts a new line and the final state ends its line. A
-    line still open when the block exits, e.g. on a timeout, is ended.
+    it; a state change starts a new line. The final state ends its line with
+    the total time since the first poll. A line still open when the block
+    exits, e.g. on a timeout, is ended.
 
     Args:
         verbose (bool): Whether to print at all.
@@ -37,6 +38,7 @@ def _progress_printer(
         return
 
     state: str | None = None
+    started: float | None = None
     since = 0.0
     line_open = False
 
@@ -46,16 +48,21 @@ def _progress_printer(
         Args:
             submission (Submission): The Submission just polled.
         """
-        nonlocal state, since, line_open
+        nonlocal state, started, since, line_open
         now = time.monotonic()
+        if started is None:
+            started = now
         if submission.state != state:
             if line_open:
                 print()
             state, since = submission.state, now
-        minutes, seconds = divmod(int(now - since), 60)
-        spent = f"{minutes} min {seconds:02d} s" if minutes else f"{seconds} s"
         line_open = submission.state not in FINAL_SUBMISSION_STATES
-        print(f"{submission.state:<11} after {spent}", end="\r" if line_open else "\n")
+        minutes, seconds = divmod(int(now - (since if line_open else started)), 60)
+        spent = f"{minutes} min {seconds:02d} s" if minutes else f"{seconds} s"
+        if line_open:
+            print(f"{submission.state:<11} after {spent}", end="\r")
+        else:
+            print(f"{submission.state:<11} after {spent} in total")
 
     try:
         yield on_poll
@@ -77,6 +84,28 @@ class CrossSubmitter:
 
     Validation performed here is advisory: it sees only what the calling user
     may read, and the platform re-validates on ingest.
+
+    Examples:
+        ```python
+        from crosscontract import CrossSubmitter
+        from crosscontract.exceptions import SubmissionTimeoutError
+
+        submitter = CrossSubmitter(username="me@example.org", password="...")
+
+        # Check the file first; raises on the first failing step.
+        submitter.validate_submission_file("my_contract", "data.xlsx")
+
+        try:
+            submission = submitter.submit_file(
+                "my_contract", "data.xlsx", wait=True, verbose=True
+            )
+        except SubmissionTimeoutError as error:
+            # The upload succeeded; keep waiting on the same Submission.
+            submission = submitter.wait_until_processed(error.uuid, timeout=900)
+
+        if submission.state == "rejected":  # returned, not raised
+            print(submission.processing_outcome)
+        ```
     """
 
     def __init__(
@@ -317,23 +346,6 @@ class CrossSubmitter:
             SubmissionTimeoutError: If no final state is reached within
                 `timeout`.
             CrossClientError: If a poll fails.
-
-        Examples:
-            ```python
-            import logging
-
-            logging.basicConfig()
-            logging.getLogger("crossclient").setLevel(logging.DEBUG)  # show polls
-
-            submission = submitter.submit("my_contract", df)
-            try:
-                submission = submitter.wait_until_processed(submission, timeout=600)
-            except SubmissionTimeoutError as error:
-                print(f"Still '{error.last_state}' after 10 minutes.")
-            else:
-                if submission.state == "rejected":
-                    print(submission.processing_outcome)
-            ```
         """
         with _progress_printer(verbose) as on_poll:
             return self._client.submissions.wait_until_processed(
