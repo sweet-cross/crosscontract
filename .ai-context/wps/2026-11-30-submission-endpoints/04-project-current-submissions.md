@@ -27,7 +27,9 @@ class SubmissionContractService:
 
 ## Notes
 - Applies: "the project view goes on `SubmissionContractService`", "long DataFrames".
-- The response is a list of the WP 03 overview objects, sorted by contract name; reuse WP
-  03's flattening per contract.
+- The response is a list of the WP 03 overview objects, sorted by contract name. WP 03
+  builds its rows inline in `get_current_submissions`; if this WP needs the same rows,
+  move that into one private method on the service that both call, rather than a
+  per-row helper.
 - Not wrapped by `SubmissionContractResource`, which has no project scope.
 - Touches `submission_service.py`.

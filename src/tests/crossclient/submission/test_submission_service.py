@@ -383,6 +383,139 @@ class TestDeleteSubmission:
             service.delete_submission(SUBMISSION_UUID)
 
 
+def overview_response(replace_key: list[str] | str, entries: list[dict]) -> dict:
+    """Build a server-style contract overview response."""
+    return {
+        "submission_contract_name": "submission3",
+        "project_name": "project1",
+        "replace_key": replace_key,
+        "entries": entries,
+    }
+
+
+class TestGetCurrentSubmissions:
+    @respx.mock
+    def test_one_row_per_submission_and_target(
+        self, service: SubmissionContractService
+    ) -> None:
+        """One row per Submission and target, replace-key columns in between."""
+        respx.get(f"{CONTRACT_URL}/submission3/overview").respond(
+            200,
+            json=overview_response(
+                ["region", "year"],
+                [
+                    {
+                        "uuid": SUBMISSION_UUID,
+                        "submitted_by": "alice",
+                        "created_at": "2026-10-16T12:00:00Z",
+                        "original_filename": "bundle.parquet",
+                        "replace_key_values": {"region": "CH", "year": 2025},
+                        "targets": [
+                            {"target": "gdp", "data_contract": "gdp_v", "rows": 10},
+                            {"target": "pop", "data_contract": "pop_v", "rows": 4},
+                        ],
+                    },
+                    {
+                        "uuid": "11111111-2222-4333-8444-555555555555",
+                        "submitted_by": "bob",
+                        "created_at": "2026-10-17T08:30:00Z",
+                        "original_filename": "other.csv",
+                        "replace_key_values": {"region": "DE", "year": 2024},
+                        "targets": [
+                            {"target": "gdp", "data_contract": "gdp_v", "rows": 7}
+                        ],
+                    },
+                ],
+            ),
+        )
+
+        df = service.get_current_submissions("submission3")
+
+        other_uuid = "11111111-2222-4333-8444-555555555555"
+        expected = pd.DataFrame(
+            {
+                "uuid": [SUBMISSION_UUID, SUBMISSION_UUID, other_uuid],
+                "submitted_by": ["alice", "alice", "bob"],
+                "created_at": [
+                    "2026-10-16T12:00:00Z",
+                    "2026-10-16T12:00:00Z",
+                    "2026-10-17T08:30:00Z",
+                ],
+                "original_filename": ["bundle.parquet", "bundle.parquet", "other.csv"],
+                "region": ["CH", "CH", "DE"],
+                "year": [2025, 2025, 2024],
+                "target": ["gdp", "pop", "gdp"],
+                "data_contract": ["gdp_v", "pop_v", "gdp_v"],
+                "rows": [10, 4, 7],
+            }
+        )
+        pd.testing.assert_frame_equal(df, expected)
+
+    @respx.mock
+    def test_replace_key_all_has_no_replace_key_columns(
+        self, service: SubmissionContractService
+    ) -> None:
+        """With `replace_key: "all"` there are no replace-key columns."""
+        respx.get(f"{CONTRACT_URL}/submission3/overview").respond(
+            200,
+            json=overview_response(
+                "all",
+                [
+                    {
+                        "uuid": SUBMISSION_UUID,
+                        "submitted_by": "alice",
+                        "created_at": "2026-10-16T12:00:00Z",
+                        "original_filename": "bundle.parquet",
+                        "replace_key_values": {},
+                        "targets": [
+                            {"target": "gdp", "data_contract": "gdp_v", "rows": 10},
+                            {"target": "pop", "data_contract": "pop_v", "rows": 4},
+                        ],
+                    }
+                ],
+            ),
+        )
+
+        df = service.get_current_submissions("submission3")
+
+        assert list(df.columns) == [
+            "uuid",
+            "submitted_by",
+            "created_at",
+            "original_filename",
+            "target",
+            "data_contract",
+            "rows",
+        ]
+        assert df["target"].tolist() == ["gdp", "pop"]
+
+    @respx.mock
+    def test_no_current_submissions_gives_empty_frame(
+        self, service: SubmissionContractService
+    ) -> None:
+        """A contract without current Submissions gives an empty DataFrame."""
+        respx.get(f"{CONTRACT_URL}/submission3/overview").respond(
+            200, json=overview_response(["region"], [])
+        )
+
+        df = service.get_current_submissions("submission3")
+
+        assert isinstance(df, pd.DataFrame)
+        assert df.empty
+
+    @respx.mock
+    def test_missing_contract_raises_not_found(
+        self, service: SubmissionContractService
+    ) -> None:
+        """A 404 raises `ResourceNotFoundError`."""
+        respx.get(f"{CONTRACT_URL}/missing/overview").respond(
+            404, json={"detail": "nope"}
+        )
+
+        with pytest.raises(ResourceNotFoundError):
+            service.get_current_submissions("missing")
+
+
 def test_client_exposes_service(auth_client: CrossClient):
     """The client exposes a `SubmissionContractService` as `submissions`."""
     assert isinstance(auth_client.submissions, SubmissionContractService)

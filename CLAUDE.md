@@ -47,14 +47,16 @@ uv add --group docs <package>     # documentation
 
 ## Working rules
 
-### Do not run validation automatically
+### Do not run broad validation automatically
 
-Do **not** run tests, linting, formatting, type-checking, coverage, or any other
-validation command (`pytest`, `ruff`, `pre-commit`, `mypy`, `coverage`, `make`, ...) on your
-own initiative. After making changes, stop and **ask for permission** before running
-any of them. Only run a validation command when the user has explicitly asked for it
-or granted permission in the current exchange. Permission is per request and does not
-carry over to the next one.
+You may run specific tests by node ID: the tests you wrote or changed, or the ones a
+task names. Run them with `uv run pytest <node IDs>`.
+
+**Ask first** before anything broader: the full suite or a whole test file, linting,
+formatting (it changes files), type-checking, coverage, pre-commit, `make` targets
+(`ruff`, `mypy`, `coverage`, `pre-commit`, `make`, ...). Skip asking only when the user
+has explicitly asked for it or granted permission in the current exchange. Permission
+is per request and does not carry over to the next one.
 
 ### Implement only what was asked, as simply as possible
 
@@ -155,8 +157,8 @@ Each transformation is a spec that runs itself: a thin pydantic model, discrimin
 - `ContractService`: CRUD operations on contracts (`create`, `get`, `get_list`, `delete`, `change_status`). Also manages data upload (`_add_data`) and retrieval (`_get_data` — uses parquet format).
 - `ContractResource`: per-contract handle returned by the service. Wraps the `CrossContract` instance and `status`. Exposes `add_data(df)` (validates against schema before upload) and `get_data()`.
 - `services/submission/` — the `/api/v1/submission` endpoints:
-  - `SubmissionContractService`: `create` (POSTs, then re-`get`s, because the POST response carries no contract), `get`, `overview(project_name)` (DataFrame of the project's submission contracts), `delete`, `set_allow_submissions`, `get_submission_info(uuid)` (the `Submission` with its `processing_outcome`: row counts of a `current` one, failure rows and check summaries of a `rejected` one), `get_submission_file(uuid)` (the original upload as bytes), `delete_submission(uuid, delete_current=False)` (the record, both stored files and, with `delete_current=True`, a `current` Submission's rows in every target), `list_submissions(name)`, and the private `_upload_submission(name, file, filename)`, which posts a bundle file unchanged (the platform reads its format from the filename extension). List endpoints are paged on the server; the service sends no `limit`, so one request returns every item.
-  - `SubmissionContractResource`: per-submission-contract handle holding the `SubmissionContract`, `project_name` and `allow_submissions` (`title`/`description`/`tags` read through to the contract). Exposes `set_allow_submissions`, `delete`, `refresh`, `submissions()`, `validate_submission(df, ...)` (runs `SubmissionHandler.validate_submission` on the stored contract with a `CrossContractResolver`) and `submit(df, filename=None, validate=True)` (validates with the defaults, then uploads the bundle as delivered as parquet; `filename` is a stem, defaulting to the contract name plus a UTC timestamp).
+  - `SubmissionContractService`: `create` (POSTs, then re-`get`s, because the POST response carries no contract), `get`, `overview(project_name)` (DataFrame of the project's submission contracts), `delete`, `set_allow_submissions`, `get_submission_info(uuid)` (the `Submission` with its `processing_outcome`: row counts of a `current` one, failure rows and check summaries of a `rejected` one), `get_submission_file(uuid)` (the original upload as bytes), `delete_submission(uuid, delete_current=False)` (the record, both stored files and, with `delete_current=True`, a `current` Submission's rows in every target), `list_submissions(name)`, `get_current_submissions(name)` (DataFrame of the contract's `current` Submissions, one row per Submission and target), and the private `_upload_submission(name, file, filename)`, which posts a bundle file unchanged (the platform reads its format from the filename extension). List endpoints are paged on the server; the service sends no `limit`, so one request returns every item.
+  - `SubmissionContractResource`: per-submission-contract handle holding the `SubmissionContract`, `project_name` and `allow_submissions` (`title`/`description`/`tags` read through to the contract). Exposes `set_allow_submissions`, `delete`, `refresh`, `submissions()`, `get_current_submissions()`, `validate_submission(df, ...)` (runs `SubmissionHandler.validate_submission` on the stored contract with a `CrossContractResolver`) and `submit(df, filename=None, validate=True)` (validates with the defaults, then uploads the bundle as delivered as parquet; `filename` is a stem, defaulting to the contract name plus a UTC timestamp).
   - `schemas.py`: `SubmissionContractEntryPayload` (the parsed read response) and `Submission` with its `SubmissionState` literal, mirroring the server's `SubmissionResponse`, plus the processing-outcome models `ProcessingOutcome`, `ProcessingError`, `FailureRow` and `CheckSummary` (structure only; `FailureRow` carries the fields of `SchemaValidationError.to_list()` rows plus `target` and `count`).
 
 ### `handlers/` — Offline execution of specs (see ADR 0011)

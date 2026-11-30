@@ -220,6 +220,26 @@ class SubmissionContractResource:
         """
         return self._service.list_submissions(self.name)
 
+    def get_current_submissions(self) -> pd.DataFrame:
+        """Get this submission contract's current Submissions, one row per target.
+
+        The replace-key columns keep the plain names of the replace-key fields,
+        so a field named like one of the fixed columns (`uuid`, `submitted_by`,
+        `created_at`, `original_filename`, `target`, `data_contract`, `rows`)
+        clashes with it.
+
+        Returns:
+            pd.DataFrame: The columns `uuid`, `submitted_by`, `created_at`,
+                `original_filename`, one column per replace-key field, then
+                `target`, `data_contract` and `rows`. Empty if there are no
+                current Submissions.
+
+        Raises:
+            CrossClientError: If the request fails, e.g. `ResourceNotFoundError`
+                if the submission contract no longer exists.
+        """
+        return self._service.get_current_submissions(self.name)
+
     def validate_submission(
         self,
         df: pd.DataFrame,

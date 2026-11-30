@@ -166,6 +166,16 @@ class TestServiceDelegation:
         assert resource.submissions() == submissions
         service.list_submissions.assert_called_once_with("submission3")
 
+    def test_get_current_submissions(
+        self, service: Mock, resource: SubmissionContractResource
+    ) -> None:
+        """get_current_submissions() returns the service's frame for this contract."""
+        frame = pd.DataFrame({"uuid": ["a"], "target": ["gdp"], "rows": [3]})
+        service.get_current_submissions.return_value = frame
+
+        assert resource.get_current_submissions() is frame
+        service.get_current_submissions.assert_called_once_with("submission3")
+
 
 class TestValidateSubmission:
     """The resource hands its stored contract and a client resolver to a handler."""

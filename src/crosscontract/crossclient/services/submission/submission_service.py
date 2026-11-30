@@ -206,6 +206,47 @@ class SubmissionContractService:
         raise_from_response(response)
         return [Submission.model_validate(item) for item in response.json()["items"]]
 
+    def get_current_submissions(self, name: str) -> pd.DataFrame:
+        """Get the current Submissions of a submission contract, one row per target.
+
+        The replace-key columns keep the plain names of the replace-key fields,
+        so a field named like one of the fixed columns (`uuid`, `submitted_by`,
+        `created_at`, `original_filename`, `target`, `data_contract`, `rows`)
+        clashes with it.
+
+        Args:
+            name (str): The name of the submission contract.
+
+        Returns:
+            pd.DataFrame: The columns `uuid`, `submitted_by`, `created_at`,
+                `original_filename`, one column per replace-key field, then
+                `target`, `data_contract` and `rows`. With `replace_key: "all"`
+                there are no replace-key columns. Empty if the contract has no
+                current Submissions.
+
+        Raises:
+            CrossClientError: If the request fails, e.g. `ResourceNotFoundError`
+                if no submission contract of that name exists.
+        """
+        response = self._client.get(f"{self._route}/contract/{name}/overview")
+        raise_from_response(response)
+        return pd.DataFrame(
+            [
+                {
+                    "uuid": entry["uuid"],
+                    "submitted_by": entry["submitted_by"],
+                    "created_at": entry["created_at"],
+                    "original_filename": entry["original_filename"],
+                    **entry["replace_key_values"],
+                    "target": target["target"],
+                    "data_contract": target["data_contract"],
+                    "rows": target["rows"],
+                }
+                for entry in response.json()["entries"]
+                for target in entry["targets"]
+            ]
+        )
+
     def _upload_submission(
         self, name: str, file: bytes | BinaryIO, filename: str
     ) -> Submission:
