@@ -165,8 +165,7 @@ class SubmissionContractService:
         return response.content
 
     def delete_submission(self, uuid: UUID | str, delete_current: bool = False) -> None:
-        """Delete a Submission: its record and files, and with `delete_current`
-        its rows.
+        """Delete a Submission with its record and files.
 
         Without `delete_current`, only `rejected`, `failed` or `superseded`
         Submissions are deleted; a `received` or `processing` one gives a
@@ -209,10 +208,11 @@ class SubmissionContractService:
     def get_current_submissions(self, name: str) -> pd.DataFrame:
         """Get the current Submissions of a submission contract, one row per target.
 
-        The replace-key columns keep the plain names of the replace-key fields,
-        so a field named like one of the fixed columns (`uuid`, `submitted_by`,
-        `created_at`, `original_filename`, `target`, `data_contract`, `rows`)
-        clashes with it.
+        The replace-key columns keep the plain names of the replace-key fields.
+        A field named `uuid`, `submitted_by`, `created_at` or `original_filename`
+        replaces that column's value; a field named `target`, `data_contract` or
+        `rows` is dropped in favour of the target's value. `created_at` is an
+        ISO 8601 string.
 
         Args:
             name (str): The name of the submission contract.
@@ -221,8 +221,8 @@ class SubmissionContractService:
             pd.DataFrame: The columns `uuid`, `submitted_by`, `created_at`,
                 `original_filename`, one column per replace-key field, then
                 `target`, `data_contract` and `rows`. With `replace_key: "all"`
-                there are no replace-key columns. Empty if the contract has no
-                current Submissions.
+                there are no replace-key columns. Empty and without columns if
+                the contract has no current Submissions.
 
         Raises:
             CrossClientError: If the request fails, e.g. `ResourceNotFoundError`
@@ -238,15 +238,17 @@ class SubmissionContractService:
         One row per current Submission and target. The columns are those of
         `get_current_submissions` with `submission_contract_name` first.
         Replace-key columns are combined across contracts and are `NaN` where a
-        contract lacks them; a field first seen in a later contract lands after
-        `rows`.
+        contract lacks them, which turns integer values in such a column into
+        floats. A field first seen in a later contract lands after `rows`. A
+        replace-key field named `submission_contract_name` replaces the contract
+        name.
 
         Args:
             project_name (str): The name of the project.
 
         Returns:
-            pd.DataFrame: The rows of all contracts. Empty if no contract of the
-                project has current Submissions.
+            pd.DataFrame: The rows of all contracts. Empty and without columns
+                if no contract of the project has current Submissions.
 
         Raises:
             CrossClientError: If the request fails, e.g. `ResourceNotFoundError`
@@ -270,8 +272,9 @@ class SubmissionContractService:
 
     @staticmethod
     def _extract_submission_rows(overview: dict[str, Any]) -> list[dict[str, Any]]:
-        """Flatten a submission contract's overview into one row per current
-        Submission and target.
+        """Flatten one submission contract overview into rows.
+
+        Gives one row per current Submission and target.
 
         Args:
             overview (dict[str, Any]): The overview of one submission contract,

@@ -3,6 +3,8 @@ import json
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.policy import default
+from typing import Any
+from uuid import UUID
 
 import httpx
 import pandas as pd
@@ -32,6 +34,9 @@ SUBMISSION_URL = f"{API_URL}/submission"
 CONTRACT_URL = f"{SUBMISSION_URL}/contract"
 SUBMISSION_UUID = "8f2b7c1e-3a4d-4e5f-9a6b-7c8d9e0f1a2b"
 OTHER_UUID = "11111111-2222-4333-8444-555555555555"
+PROJECT_OVERVIEW_URL = f"{API_URL}/project/project1/submissions/overview"
+GDP_TARGET: dict[str, Any] = {"target": "gdp", "data_contract": "gdp_v", "rows": 10}
+POP_TARGET: dict[str, Any] = {"target": "pop", "data_contract": "pop_v", "rows": 4}
 
 
 @pytest.fixture
@@ -48,6 +53,34 @@ def page(items: list[dict]) -> dict:
         "skip": 0,
         "limit": None,
         "has_next": False,
+    }
+
+
+def overview_entry(
+    uuid: str, replace_key_values: dict[str, Any], targets: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Build one entry of a server-style contract overview."""
+    return {
+        "uuid": uuid,
+        "submitted_by": "alice",
+        "created_at": "2026-10-16T12:00:00Z",
+        "original_filename": "bundle.parquet",
+        "replace_key_values": replace_key_values,
+        "targets": targets,
+    }
+
+
+def overview_response(
+    replace_key: list[str] | str,
+    entries: list[dict[str, Any]],
+    name: str = "submission3",
+) -> dict[str, Any]:
+    """Build a server-style contract overview response."""
+    return {
+        "submission_contract_name": name,
+        "project_name": "project1",
+        "replace_key": replace_key,
+        "entries": entries,
     }
 
 
@@ -170,7 +203,11 @@ class TestSubmissionEndpoints:
             200,
             json={
                 **submission_response("current"),
-                "processing_outcome": {"row_counts": {"gdp": 10}},
+                "processing_outcome": {
+                    "row_counts": {"gdp": 10},
+                    "replace_key_values": {"region": "CH"},
+                    "replaces": OTHER_UUID,
+                },
             },
         )
 
@@ -181,6 +218,8 @@ class TestSubmissionEndpoints:
         assert submission.state == "current"
         assert submission.processing_outcome is not None
         assert submission.processing_outcome.row_counts == {"gdp": 10}
+        assert submission.processing_outcome.replace_key_values == {"region": "CH"}
+        assert submission.processing_outcome.replaces == UUID(OTHER_UUID)
 
     @respx.mock
     def test_list_submissions(self, service: SubmissionContractService):
@@ -385,34 +424,6 @@ class TestDeleteSubmission:
             service.delete_submission(SUBMISSION_UUID)
 
 
-GDP_TARGET = {"target": "gdp", "data_contract": "gdp_v", "rows": 10}
-POP_TARGET = {"target": "pop", "data_contract": "pop_v", "rows": 4}
-
-
-def overview_entry(uuid: str, replace_key_values: dict, targets: list[dict]) -> dict:
-    """Build one entry of a server-style contract overview."""
-    return {
-        "uuid": uuid,
-        "submitted_by": "alice",
-        "created_at": "2026-10-16T12:00:00Z",
-        "original_filename": "bundle.parquet",
-        "replace_key_values": replace_key_values,
-        "targets": targets,
-    }
-
-
-def overview_response(
-    replace_key: list[str] | str, entries: list[dict], name: str = "submission3"
-) -> dict:
-    """Build a server-style contract overview response."""
-    return {
-        "submission_contract_name": name,
-        "project_name": "project1",
-        "replace_key": replace_key,
-        "entries": entries,
-    }
-
-
 class TestGetCurrentSubmissions:
     @respx.mock
     def test_one_row_per_submission_and_target(
@@ -512,9 +523,6 @@ class TestGetCurrentSubmissions:
 
         with pytest.raises(ResourceNotFoundError):
             service.get_current_submissions("missing")
-
-
-PROJECT_OVERVIEW_URL = f"{API_URL}/project/project1/submissions/overview"
 
 
 class TestGetProjectCurrentSubmissions:
