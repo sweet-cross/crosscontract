@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO
 from uuid import UUID
 
 import pandas as pd
@@ -230,22 +230,72 @@ class SubmissionContractService:
         """
         response = self._client.get(f"{self._route}/contract/{name}/overview")
         raise_from_response(response)
+        return pd.DataFrame(self._extract_submission_rows(response.json()))
+
+    def get_project_current_submissions(self, project_name: str) -> pd.DataFrame:
+        """Get the current Submissions of all submission contracts of a project.
+
+        One row per current Submission and target. The columns are those of
+        `get_current_submissions` with `submission_contract_name` first.
+        Replace-key columns are combined across contracts and are `NaN` where a
+        contract lacks them; a field first seen in a later contract lands after
+        `rows`.
+
+        Args:
+            project_name (str): The name of the project.
+
+        Returns:
+            pd.DataFrame: The rows of all contracts. Empty if no contract of the
+                project has current Submissions.
+
+        Raises:
+            CrossClientError: If the request fails, e.g. `ResourceNotFoundError`
+                if the project does not exist.
+        """
+        response = self._client.get(
+            f"{self._client._base_url}{self._api_version_prefix}"
+            f"/project/{project_name}/submissions/overview"
+        )
+        raise_from_response(response)
         return pd.DataFrame(
             [
                 {
-                    "uuid": entry["uuid"],
-                    "submitted_by": entry["submitted_by"],
-                    "created_at": entry["created_at"],
-                    "original_filename": entry["original_filename"],
-                    **entry["replace_key_values"],
-                    "target": target["target"],
-                    "data_contract": target["data_contract"],
-                    "rows": target["rows"],
+                    "submission_contract_name": overview["submission_contract_name"],
+                    **row,
                 }
-                for entry in response.json()["entries"]
-                for target in entry["targets"]
+                for overview in response.json()
+                for row in self._extract_submission_rows(overview)
             ]
         )
+
+    @staticmethod
+    def _extract_submission_rows(overview: dict[str, Any]) -> list[dict[str, Any]]:
+        """Flatten a submission contract's overview into one row per current
+        Submission and target.
+
+        Args:
+            overview (dict[str, Any]): The overview of one submission contract,
+                as returned by the platform.
+
+        Returns:
+            list[dict[str, Any]]: The rows, keyed `uuid`, `submitted_by`,
+                `created_at`, `original_filename`, the replace-key fields, then
+                `target`, `data_contract` and `rows`.
+        """
+        return [
+            {
+                "uuid": entry["uuid"],
+                "submitted_by": entry["submitted_by"],
+                "created_at": entry["created_at"],
+                "original_filename": entry["original_filename"],
+                **entry["replace_key_values"],
+                "target": target["target"],
+                "data_contract": target["data_contract"],
+                "rows": target["rows"],
+            }
+            for entry in overview["entries"]
+            for target in entry["targets"]
+        ]
 
     def _upload_submission(
         self, name: str, file: bytes | BinaryIO, filename: str

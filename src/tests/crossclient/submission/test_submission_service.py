@@ -27,9 +27,11 @@ from crosscontract.exceptions import (
 
 from .conftest import entry_response, metadata_response, submission_response
 
-SUBMISSION_URL = "https://api.example.com/api/v1/submission"
+API_URL = "https://api.example.com/api/v1"
+SUBMISSION_URL = f"{API_URL}/submission"
 CONTRACT_URL = f"{SUBMISSION_URL}/contract"
 SUBMISSION_UUID = "8f2b7c1e-3a4d-4e5f-9a6b-7c8d9e0f1a2b"
+OTHER_UUID = "11111111-2222-4333-8444-555555555555"
 
 
 @pytest.fixture
@@ -383,10 +385,28 @@ class TestDeleteSubmission:
             service.delete_submission(SUBMISSION_UUID)
 
 
-def overview_response(replace_key: list[str] | str, entries: list[dict]) -> dict:
+GDP_TARGET = {"target": "gdp", "data_contract": "gdp_v", "rows": 10}
+POP_TARGET = {"target": "pop", "data_contract": "pop_v", "rows": 4}
+
+
+def overview_entry(uuid: str, replace_key_values: dict, targets: list[dict]) -> dict:
+    """Build one entry of a server-style contract overview."""
+    return {
+        "uuid": uuid,
+        "submitted_by": "alice",
+        "created_at": "2026-10-16T12:00:00Z",
+        "original_filename": "bundle.parquet",
+        "replace_key_values": replace_key_values,
+        "targets": targets,
+    }
+
+
+def overview_response(
+    replace_key: list[str] | str, entries: list[dict], name: str = "submission3"
+) -> dict:
     """Build a server-style contract overview response."""
     return {
-        "submission_contract_name": "submission3",
+        "submission_contract_name": name,
         "project_name": "project1",
         "replace_key": replace_key,
         "entries": entries,
@@ -404,26 +424,18 @@ class TestGetCurrentSubmissions:
             json=overview_response(
                 ["region", "year"],
                 [
+                    overview_entry(
+                        SUBMISSION_UUID,
+                        {"region": "CH", "year": 2025},
+                        [GDP_TARGET, POP_TARGET],
+                    ),
                     {
-                        "uuid": SUBMISSION_UUID,
-                        "submitted_by": "alice",
-                        "created_at": "2026-10-16T12:00:00Z",
-                        "original_filename": "bundle.parquet",
-                        "replace_key_values": {"region": "CH", "year": 2025},
-                        "targets": [
-                            {"target": "gdp", "data_contract": "gdp_v", "rows": 10},
-                            {"target": "pop", "data_contract": "pop_v", "rows": 4},
-                        ],
-                    },
-                    {
-                        "uuid": "11111111-2222-4333-8444-555555555555",
+                        "uuid": OTHER_UUID,
                         "submitted_by": "bob",
                         "created_at": "2026-10-17T08:30:00Z",
                         "original_filename": "other.csv",
                         "replace_key_values": {"region": "DE", "year": 2024},
-                        "targets": [
-                            {"target": "gdp", "data_contract": "gdp_v", "rows": 7}
-                        ],
+                        "targets": [{**GDP_TARGET, "rows": 7}],
                     },
                 ],
             ),
@@ -431,10 +443,9 @@ class TestGetCurrentSubmissions:
 
         df = service.get_current_submissions("submission3")
 
-        other_uuid = "11111111-2222-4333-8444-555555555555"
         expected = pd.DataFrame(
             {
-                "uuid": [SUBMISSION_UUID, SUBMISSION_UUID, other_uuid],
+                "uuid": [SUBMISSION_UUID, SUBMISSION_UUID, OTHER_UUID],
                 "submitted_by": ["alice", "alice", "bob"],
                 "created_at": [
                     "2026-10-16T12:00:00Z",
@@ -459,20 +470,7 @@ class TestGetCurrentSubmissions:
         respx.get(f"{CONTRACT_URL}/submission3/overview").respond(
             200,
             json=overview_response(
-                "all",
-                [
-                    {
-                        "uuid": SUBMISSION_UUID,
-                        "submitted_by": "alice",
-                        "created_at": "2026-10-16T12:00:00Z",
-                        "original_filename": "bundle.parquet",
-                        "replace_key_values": {},
-                        "targets": [
-                            {"target": "gdp", "data_contract": "gdp_v", "rows": 10},
-                            {"target": "pop", "data_contract": "pop_v", "rows": 4},
-                        ],
-                    }
-                ],
+                "all", [overview_entry(SUBMISSION_UUID, {}, [GDP_TARGET, POP_TARGET])]
             ),
         )
 
@@ -514,6 +512,99 @@ class TestGetCurrentSubmissions:
 
         with pytest.raises(ResourceNotFoundError):
             service.get_current_submissions("missing")
+
+
+PROJECT_OVERVIEW_URL = f"{API_URL}/project/project1/submissions/overview"
+
+
+class TestGetProjectCurrentSubmissions:
+    @respx.mock
+    def test_combines_contracts_with_name_first_and_nan_for_missing_keys(
+        self, service: SubmissionContractService
+    ) -> None:
+        """Rows of all contracts, contract name first, `NaN` for absent key fields."""
+        route = respx.get(PROJECT_OVERVIEW_URL).respond(
+            200,
+            json=[
+                overview_response(
+                    ["region"],
+                    [
+                        overview_entry(
+                            SUBMISSION_UUID, {"region": "CH"}, [GDP_TARGET, POP_TARGET]
+                        )
+                    ],
+                    name="alpha",
+                ),
+                overview_response(
+                    ["quarter"],
+                    [overview_entry(OTHER_UUID, {"quarter": "Q1"}, [GDP_TARGET])],
+                    name="beta",
+                ),
+            ],
+        )
+
+        df = service.get_project_current_submissions("project1")
+
+        assert route.called
+        expected = pd.DataFrame(
+            {
+                "submission_contract_name": ["alpha", "alpha", "beta"],
+                "uuid": [SUBMISSION_UUID, SUBMISSION_UUID, OTHER_UUID],
+                "submitted_by": ["alice"] * 3,
+                "created_at": ["2026-10-16T12:00:00Z"] * 3,
+                "original_filename": ["bundle.parquet"] * 3,
+                "region": ["CH", "CH", float("nan")],
+                "target": ["gdp", "pop", "gdp"],
+                "data_contract": ["gdp_v", "pop_v", "gdp_v"],
+                "rows": [10, 4, 10],
+                "quarter": [float("nan"), float("nan"), "Q1"],
+            }
+        )
+        pd.testing.assert_frame_equal(df, expected)
+
+    @respx.mock
+    def test_contract_without_current_submissions_contributes_no_rows(
+        self, service: SubmissionContractService
+    ) -> None:
+        """A contract with no entries adds no rows."""
+        respx.get(PROJECT_OVERVIEW_URL).respond(
+            200,
+            json=[
+                overview_response(["region"], [], name="alpha"),
+                overview_response(
+                    "all",
+                    [overview_entry(SUBMISSION_UUID, {}, [GDP_TARGET])],
+                    name="beta",
+                ),
+            ],
+        )
+
+        df = service.get_project_current_submissions("project1")
+
+        assert df["submission_contract_name"].tolist() == ["beta"]
+        assert "region" not in df.columns
+
+    @respx.mock
+    def test_project_without_contracts_gives_empty_frame(
+        self, service: SubmissionContractService
+    ) -> None:
+        """An empty response gives an empty DataFrame."""
+        respx.get(PROJECT_OVERVIEW_URL).respond(200, json=[])
+
+        df = service.get_project_current_submissions("project1")
+
+        assert isinstance(df, pd.DataFrame)
+        assert df.empty
+
+    @respx.mock
+    def test_missing_project_raises_not_found(
+        self, service: SubmissionContractService
+    ) -> None:
+        """A 404 raises `ResourceNotFoundError`."""
+        respx.get(PROJECT_OVERVIEW_URL).respond(404, json={"detail": "nope"})
+
+        with pytest.raises(ResourceNotFoundError):
+            service.get_project_current_submissions("project1")
 
 
 def test_client_exposes_service(auth_client: CrossClient):
