@@ -459,3 +459,41 @@ class CrossSubmitter:
             check_dimension_granularity=check_dimension_granularity,
             lazy=lazy,
         )
+
+    def get_submission_report(self, uuid: UUID | str) -> Submission:
+        """Get a Submission's state and, once processed, its processing outcome.
+
+        Args:
+            uuid (UUID | str): The uuid of the Submission.
+
+        Returns:
+            Submission: The Submission with its current `state`. Its
+                `processing_outcome` holds the row counts of a `current`
+                Submission or the failures of a `rejected` one, and is `None`
+                until processing has produced one.
+
+        Raises:
+            CrossClientError: The request to the platform failed, e.g.
+                `ResourceNotFoundError` if no Submission with that uuid exists.
+        """
+        return self._client.submissions.get_submission_info(uuid)
+
+    def get_submission_file(self, uuid: UUID | str) -> bytes:
+        """Download the file of a Submission, exactly as it was uploaded.
+
+        The content is not parsed: its format is that of the uploaded file,
+        whose name `Submission.original_filename` gives, e.g. a parquet file
+        for a bundle submitted with `submit`.
+
+        Args:
+            uuid (UUID | str): The uuid of the Submission.
+
+        Returns:
+            bytes: The content of the uploaded file.
+
+        Raises:
+            CrossClientError: The request to the platform failed, e.g.
+                `ResourceNotFoundError` if no Submission with that uuid exists,
+                or `PermissionDeniedError` if the caller may not read it.
+        """
+        return self._client.submissions.get_submission_file(uuid)

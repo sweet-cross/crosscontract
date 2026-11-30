@@ -638,3 +638,25 @@ class TestValidateSubmissionFile:
             )
 
         validate.assert_not_called()
+
+
+class TestSubmissionReportAndFile:
+    """Report and file are pass-throughs to the submission service."""
+
+    @pytest.mark.parametrize(
+        ("submitter_method", "service_method"),
+        [
+            ("get_submission_report", "get_submission_info"),
+            ("get_submission_file", "get_submission_file"),
+        ],
+    )
+    def test_passes_the_uuid_through_and_returns_the_result_unchanged(
+        self, client: CrossClient, submitter_method: str, service_method: str
+    ) -> None:
+        """The uuid reaches the service method and its result is returned as is."""
+        uuid = "8f2b7c1e-3a4d-4e5f-9a6b-7c8d9e0f1a2b"
+        with patch.object(SubmissionContractService, service_method) as service:
+            result = getattr(CrossSubmitter(client=client), submitter_method)(uuid)
+
+        service.assert_called_once_with(uuid)
+        assert result is service.return_value
