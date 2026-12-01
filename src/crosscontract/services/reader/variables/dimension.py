@@ -9,32 +9,48 @@ from .base_dimension import CrossBaseDimension
 
 
 class CrossDimension(CrossBaseDimension):
-    """Dimension variable obtained from the CROSS data platform.
+    """A hierarchical dimension, loaded from a `Dimension` contract.
 
-    Dimensions have additional methods for handling hierarchical relationships
-    and aggregations.
+    Each member has an `id`, a `level` and a `parent_id`, starting from level 0
+    at the top. The hierarchy lets `CrossDataVariable.get_data` roll a column
+    referencing the dimension up to a level or to a set of members.
     """
 
     def __init__(
         self,
         contract_resource: ContractResource,
     ):
+        """Initialize the dimension from a fetched contract.
+
+        Args:
+            contract_resource (ContractResource): The `Dimension` contract as
+                fetched from the CROSS platform.
+        """
         super().__init__(contract_resource)
         self._ancestor_maps: dict[int, dict[str, str]] | None = None
         self._ancestry_chains: dict[Any, list[Any]] | None = None
 
-    def __str__(self):
+    def __str__(self) -> str:
+        """Describe the dimension by its name.
+
+        Returns:
+            str: `Dimension(name=...)`.
+        """
         return f"Dimension(name={self.name})"
 
     @property
     def ancestor_maps(self) -> dict[int, dict[str, str]]:
-        """Precompute and return ancestor maps for all aggregation levels.
+        """The ancestor of each member at each level above the deepest.
+
+        A member at or above a level is its own ancestor at that level.
 
         Returns:
-            dict[int, dict[str, str]]: A dictionary where keys are aggregation levels
-                and values are dictionaries mapping dimension IDs to their ancestor
-                IDs at that level.
+            dict[int, dict[str, str]]: A copy of the mapping from each level to
+                a mapping from every member's ID to its ancestor's ID at that
+                level.
 
+        Raises:
+            CrossClientError: If fetching the data fails.
         """
         if self._ancestor_maps is None:
             self._ancestor_maps = self._build_ancestor_maps()
@@ -42,12 +58,14 @@ class CrossDimension(CrossBaseDimension):
         return {level: mapping.copy() for level, mapping in self._ancestor_maps.items()}
 
     def _build_ancestor_maps(self) -> dict[int, dict[str, str]]:
-        """Precompute ancestor mappings for all aggregation levels.
+        """Build the ancestor of each member at each level above the deepest.
 
         Returns:
-            dict[int, dict[str, str]]: A dictionary where keys are aggregation levels
-                and values are dictionaries mapping dimension IDs to their ancestor
-                IDs at that level.
+            dict[int, dict[str, str]]: The mapping from each level to a mapping
+                from every member's ID to its ancestor's ID at that level.
+
+        Raises:
+            CrossClientError: If fetching the data fails.
         """
         dim = self.data.set_index("id")
         max_level = int(dim["level"].max())
@@ -77,19 +95,17 @@ class CrossDimension(CrossBaseDimension):
         return ancestor_maps
 
     def _build_ancestry_chains(self) -> dict[Any, list[Any]]:
-        """Precompute the full ancestry chain for every node in the dimension.
+        """Build the chain of ancestors of every member.
 
-        Each chain is an ordered list starting from the node itself and
-        walking up through parents to the root.  For example, in a
-        three-level hierarchy, ``leaf_1``'s chain would be
-        ``["leaf_1", "cat_a", "total"]``.
-
-        The result is cached and reused by ``get_ancestor_map_by_ids``
-        to avoid repeated tree walks.
+        Each chain starts with the member itself and walks up through its
+        parents to the top, e.g. `["leaf_1", "cat_a", "total"]` in a
+        three-level hierarchy.
 
         Returns:
-            A dictionary mapping each dimension ID to its ancestry chain
-            (a list from self to root, inclusive).
+            dict[Any, list[Any]]: The mapping from each member's ID to its chain.
+
+        Raises:
+            CrossClientError: If fetching the data fails.
         """
         df_dim = self.data.set_index("id")
         chains: dict[Any, list[Any]] = {}
@@ -109,22 +125,20 @@ class CrossDimension(CrossBaseDimension):
         return chains
 
     def get_ancestor_map_by_ids(self, target_ids: list[Any]) -> dict[Any, Any]:
-        """Build a mapping from every node to its nearest ancestor in the
-        target set.
+        """Map every member to its nearest ancestor among the target members.
 
-        For each node, walks its precomputed ancestry chain until it finds
-        an ID present in *target_ids*.  Nodes already in the set map to
-        themselves.  Nodes whose ancestry chain does not intersect the
-        target set are omitted from the returned mapping (and will be
-        kept as-is by ``_aggregate`` via ``fillna``).
+        A target member maps to itself. A member with no ancestor among the
+        targets is left out of the mapping.
 
         Args:
-            target_ids: The dimension IDs defining the aggregation targets.
-                Must be a subset of the IDs in the dimension data.
+            target_ids (list[Any]): The IDs of the target members.
 
         Returns:
-            A dictionary mapping dimension IDs to their nearest ancestor
-            in the target set.
+            dict[Any, Any]: The mapping from each member's ID to the ID of its
+                nearest target.
+
+        Raises:
+            CrossClientError: If fetching the data fails.
         """
         if self._ancestry_chains is None:
             self._ancestry_chains = self._build_ancestry_chains()
@@ -139,6 +153,7 @@ class CrossDimension(CrossBaseDimension):
         return dim_map
 
     def clear_data_cache(self):
+        """Drop the kept data and lookups, so the next access fetches them again."""
         super().clear_data_cache()
         self._ancestor_maps = None
         self._ancestry_chains = None

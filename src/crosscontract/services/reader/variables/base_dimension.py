@@ -8,23 +8,35 @@ from .base_variable import CrossBaseVariable
 
 
 class CrossBaseDimension(CrossBaseVariable, ABC):
-    """Abstract reader-side base for dimension wrappers.
+    """Abstract base for the dimensions a `CrossReader` loads.
 
-    Mirrors the schema-side `BaseDimensionSchema` hierarchy: any contract
-    whose tableschema is a dimension schema (rigid `DimensionSchema` or
-    `FlexibleDimensionSchema`) wraps to a subclass of this class. Provides
-    the common `label_map` accessor that both flavors support, since both
-    schemas mandate a `label` field and a primary key.
+    A `Dimension` contract loads as a `CrossDimension`, a `FlexibleDimension`
+    contract as a `CrossFlexibleDimension`. Both offer lookups from a member's
+    ID to its label and colour.
     """
 
     def __init__(self, contract_resource: ContractResource):
+        """Initialize the dimension from a fetched contract.
+
+        Args:
+            contract_resource (ContractResource): The dimension contract as
+                fetched from the CROSS platform.
+        """
         super().__init__(contract_resource)
         self._label_map: dict[str, str] | None = None
         self._color_map: dict[str, str] | None = None
 
     @property
     def label_map(self) -> dict[str, str]:
-        """Mapping from primary-key value to ``label`` for the dimension."""
+        """The label of each member.
+
+        Returns:
+            dict[str, str]: A copy of the mapping from each member's primary key
+                value to its `label`.
+
+        Raises:
+            CrossClientError: If fetching the data fails.
+        """
         if self._label_map is None:
             id_field = self.contract_resource.contract.tableschema.primaryKey.root[0]
             df = self.data
@@ -33,9 +45,15 @@ class CrossBaseDimension(CrossBaseVariable, ABC):
 
     @property
     def color_map(self) -> dict[str, str]:
-        """Mapping from primary-key value to ``color`` for the dimension.
+        """The colour of each member.
 
-        If the dimension doesn't have a color field, returns an empty dict.
+        Returns:
+            dict[str, str]: The mapping from each member's primary key value to
+                its `color`, leaving out members without one. Empty if the
+                dimension has no `color` field.
+
+        Raises:
+            CrossClientError: If fetching the data fails.
         """
         df = self.data
         if "color" not in df.columns:
@@ -49,6 +67,7 @@ class CrossBaseDimension(CrossBaseVariable, ABC):
         }  # filter out empty/null colors
 
     def clear_data_cache(self):
+        """Drop the kept data and lookups, so the next access fetches them again."""
         super().clear_data_cache()
         self._label_map = None
         self._color_map = None
