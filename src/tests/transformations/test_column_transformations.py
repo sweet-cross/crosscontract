@@ -1,10 +1,12 @@
+import warnings
 from unittest.mock import patch
 
 import pandas as pd
 import pytest
 from pandas.testing import assert_frame_equal
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
+from crosscontract.contracts import SubmissionContract
 from crosscontract.transformations.column_transformations import (
     KEEP_ORIGINAL,
     CastColumn,
@@ -162,6 +164,18 @@ class TestMapColumnValues:
         dumped_json = spec.model_dump_json()
         reloaded_spec_from_json = MapColumnValues.model_validate_json(dumped_json)
         assert spec == reloaded_spec_from_json
+
+    @pytest.mark.parametrize(
+        "model",
+        [MapColumnValues, SubmissionContract],
+        ids=["map_column_values", "submission_contract"],
+    )
+    def test_json_schema_builds_without_warning(self, model: type[BaseModel]) -> None:
+        """The JSON schema of a model holding `MapColumnValues` builds warning-free."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            schema = model.model_json_schema()
+        assert schema
 
 
 class TestCastColumn:
