@@ -1,5 +1,5 @@
 import io
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
@@ -212,27 +212,8 @@ class TestDelete:
         respx.delete(delete_url).respond(204)
 
         # Call delete method
-        service.delete(contract_name, hard=False)
+        service.delete(contract_name)
 
-        # Verify that the delete route was called
-        assert respx.calls.last.request.method == "DELETE"
-        assert respx.calls.last.request.url == delete_url
-
-    @respx.mock
-    def test_delete_contract_hard(self, service: ContractService) -> None:
-        """A hard delete drops the table, swallows its failure, then deletes."""
-        contract_name = "contract_to_delete"
-        delete_url = f"{CONTRACTS_URL}{contract_name}"
-
-        # Patch drop_data_table to raise Exception
-        service._drop_data_table = Mock(side_effect=Exception("Drop table failed"))
-
-        respx.delete(delete_url).respond(204)
-
-        # Call delete method
-        service.delete(contract_name, hard=True)
-
-        service._drop_data_table.assert_called_once_with(contract_name)
         # Verify that the delete route was called
         assert respx.calls.last.request.method == "DELETE"
         assert respx.calls.last.request.url == delete_url
@@ -282,19 +263,6 @@ class TestDelete:
             with pytest.raises(ServerError):
                 service.delete(contract_name)
             assert mock_raise.called
-
-    @respx.mock
-    def test_delete_data_table(self, service: ContractService):
-        """Test dropping data table for a contract."""
-        contract_name = "contract_with_data"
-        drop_url = f"{CONTRACTS_URL}{contract_name}/storage"
-
-        respx.delete(drop_url).respond(204)
-
-        service._drop_data_table(contract_name)
-
-        assert respx.calls.last.request.method == "DELETE"
-        assert respx.calls.last.request.url == drop_url
 
 
 class TestDeleteData:
@@ -352,7 +320,7 @@ class TestDeleteData:
     def test_delete_data_empty_filters_raises(self, service: ContractService):
         """Empty filters raise ValueError without making an HTTP call.
 
-        The message must point at confirm_delete_all, not at drop_data().
+        The message must point at confirm_delete_all.
         """
         with pytest.raises(ValueError, match="confirm_delete_all"):
             service._delete_data("any_contract", filters={})

@@ -115,62 +115,29 @@ class ContractService:
         raise_from_response(response)
         return ContractResource.from_response(self, response.json())
 
-    def delete(self, name: str, hard: bool = False) -> None:
+    def delete(self, name: str) -> None:
         """Delete a contract by name if it exists.
 
-        A contract can only be deleted while its data table holds no rows. If
-        `hard` is set to True, the data table is dropped first, so the contract
-        and all associated data are deleted. Deleting a contract is restricted
-        to administrators.
+        A contract can only be deleted while its data table holds no rows; the
+        table is dropped together with the contract. Deleting a contract is
+        restricted to administrators.
 
         Args:
             name (str): The name of the contract to delete.
-            hard (bool, optional): Whether to drop the data table first. This
-                deletes all data associated with the contract, across every
-                project, and cannot be undone. Defaults to `False`.
 
         Raises:
-            ConflictError: If the contract's data table still holds rows. With
-                `hard=True`, this means dropping the table failed.
+            ConflictError: If the contract's data table still holds rows.
             CrossClientError: If the request fails for any other reason.
                 Raised via `raise_from_response` as a more specific client
                 exception such as `PermissionDeniedError`. A missing contract
                 raises nothing.
         """
-        if hard:
-            # delete all associated data
-            try:
-                self._drop_data_table(name)
-            except Exception:
-                pass
-        # delete the contract
         try:
             res = self._client.delete(f"{self._route}{name}")
             raise_from_response(res)
         except ResourceNotFoundError:
             # be silent if the contract does not exist
             return
-
-    def _drop_data_table(self, name: str) -> None:
-        """Drop the table storing the data for the given contract.
-
-        This is a decommissioning operation: it discards the data of **every**
-        project that submitted under the contract, not only the caller's. It is
-        restricted to administrators and is irreversible. `_delete_data` is the
-        narrower, separate operation: it removes only the rows one project
-        owns.
-
-        Args:
-            name (str): The name of the contract whose data table to drop.
-
-        Raises:
-            CrossClientError: If the request fails. Raised via
-                `raise_from_response` as a more specific client exception
-                such as `ResourceNotFoundError` or `ConflictError`.
-        """
-        # delete the contract
-        res = self._client.delete(f"{self._route}{name}/storage")
-        raise_from_response(res)
 
     def _add_data(
         self, name: str, data: pd.DataFrame, *, project_name: str | None = None
@@ -258,8 +225,7 @@ class ContractService:
 
         Filters must be non-empty unless `confirm_delete_all` is set, which
         removes every row the resolved project owns under this contract while
-        leaving the table in place. `_drop_data_table` is the wider, separate
-        operation: it drops the whole table across every project.
+        leaving the table in place.
 
         Values may be str/int/float/bool (or lists thereof for multi-value
         equality) and are stringified before being sent as query parameters.

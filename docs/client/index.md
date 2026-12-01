@@ -43,14 +43,13 @@ every project you may read, regardless of `project_name`.
 
 ## Deleting data
 
-The `ContractResource` exposes three ways to remove data from the CROSS platform. They
-cover different use cases, differ in project scope, and are not interchangeable:
+The `ContractResource` exposes two ways to remove data from the CROSS platform. Both
+are limited to the rows your project owns:
 
 | Method | Scope | Reversible? |
 | --- | --- | --- |
 | `delete_data(filters=...)` | Rows matching the filters, within your project | No, but other rows are preserved |
 | `delete_data({}, confirm_delete_all=True)` | Every row **your project** owns under this contract | No |
-| `drop_data()` | The entire storage table, across **all** projects | No — all data is lost |
 
 Use `delete_data` for routine cleanup of subsets — for example, removing all
 rows for a specific country or a stale reporting year. Filters are required
@@ -81,13 +80,10 @@ Passing both is allowed, and filters win: `confirm_delete_all` governs the empty
 case only, so `delete_data(filters={"country": "US"}, confirm_delete_all=True)` removes
 the US rows and nothing else.
 
-Use `drop_data` only as part of contract decommissioning, and only if you are an
-administrator: the entire data table — every project's rows, not only yours — is
-discarded.
-
-Deleting a contract with `client.contracts.delete(name)` is also restricted to
+Deleting a contract with `client.contracts.delete(name)` is restricted to
 administrators, and succeeds only while the contract's data table holds no rows;
-otherwise it raises a `ConflictError`. Pass `hard=True` to drop the data table first.
+otherwise it raises a `ConflictError`. The data table is dropped together with the
+contract.
 
 ## Submitting data bundles
 

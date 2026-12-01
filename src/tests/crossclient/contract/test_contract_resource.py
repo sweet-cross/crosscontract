@@ -440,16 +440,6 @@ class TestPassThrough:
             unique=True,
         )
 
-    def test_drop_data_success(self, contract_resource: ContractResource):
-        """Test dropping data successfully."""
-        contract_resource._service._drop_data_table = Mock(return_value=None)
-
-        contract_resource.drop_data()
-
-        contract_resource._service._drop_data_table.assert_called_once_with(
-            contract_resource.name
-        )
-
 
 class TestDeleteData:
     def test_delete_data_success(

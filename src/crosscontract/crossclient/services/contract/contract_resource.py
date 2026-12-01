@@ -256,22 +256,6 @@ class ContractResource:
                 validation_errors=e.to_list(),
             ) from e
 
-    def drop_data(self) -> None:
-        """Drop the storage table backing the contract on the CROSS platform.
-
-        This is a decommissioning operation: it discards the data of **every**
-        project that submitted under this contract, not only the caller's. It
-        is restricted to administrators. To remove only the rows owned by one
-        project, use `delete_data()` — with `confirm_delete_all=True` to clear
-        that project's rows entirely.
-
-        Raises:
-            CrossClientError: If the request fails. Raised via
-                `raise_from_response` as a more specific client exception such
-                as `ResourceNotFoundError` or `ConflictError`.
-        """
-        self._service._drop_data_table(self.name)
-
     def delete_data(
         self,
         filters: "dict[str, FilterValue | list[FilterValue]]",
@@ -281,9 +265,7 @@ class ContractResource:
     ) -> None:
         """Delete rows from the contract's data matching the given equality filters.
 
-        Only rows owned by the resolved project are removed. `drop_data()` is
-        the wider, separate operation: it drops the whole storage table across
-        every project.
+        Only rows owned by the resolved project are removed.
 
         Args:
             filters (dict): Mapping of column name to value (or list of values)
