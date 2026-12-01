@@ -8,7 +8,7 @@ from crosscontract.contracts.contracts.cross_contract import ContractType
 from crosscontract.exceptions import ResourceNotFoundError
 
 from ...exception_factory import raise_from_response
-from .contract_resource import ContractResource, ContractStatus
+from .contract_resource import ContractResource
 
 FilterValue = str | int | float | bool
 
@@ -34,15 +34,11 @@ class ContractService:
         self._client = client
         self._route = f"{self._client._base_url}{self._api_version_prefix}/contract/"
 
-    def create(
-        self, contract: CrossContract, activate: bool = False
-    ) -> ContractResource:
+    def create(self, contract: CrossContract) -> ContractResource:
         """Create a new contract on the CROSS platform
 
         Args:
             contract (CrossContract): The contract data to create.
-            activate (bool): Whether to activate the contract upon creation.
-                Defaults to False.
 
         Raises:
             httpx.HTTPStatusError: If the request fails.
@@ -56,17 +52,10 @@ class ContractService:
         raise_from_response(response)
 
         # 2. Build the resource from the response payload
-        resource = ContractResource.from_response(self, response.json())
-
-        # 3. Activate the contract if requested
-        if activate:
-            resource.change_status("Active")
-
-        return resource
+        return ContractResource.from_response(self, response.json())
 
     def overview(self) -> pd.DataFrame:
-        """Get a DataFrame with an overview of all contracts, their status, and
-        metadata.
+        """Get a DataFrame with an overview of all contracts and their metadata.
 
         Returns:
             pd.DataFrame: DataFrame containing contract overviews.
@@ -123,30 +112,24 @@ class ContractService:
         return ContractResource.from_response(self, response.json())
 
     def delete(self, name: str, hard: bool = False) -> None:
-        """Delete a contract by name if it exists. A contract can only be deleted
-        if:
-        1. Contract is in "Draft" status
-        2. Contract status is "Retired" and the data associated with the contract
-            is deleted
+        """Delete a contract by name if it exists.
 
-        If `hard` is set to True, the contract and all associated data will be deleted.
-        Note: This is a dangerous operation and should be used with caution. Usually,
-            admin rights are required.
+        A contract can only be deleted while its data table holds no rows. If
+        `hard` is set to True, the data table is dropped first, so the contract
+        and all associated data are deleted. Deleting a contract is restricted
+        to administrators.
 
         Args:
             name (str): The name of the contract to delete.
             hard (bool): Whether to perform a hard delete (including data).
                 Note: This is a dangerous operation and should be used with caution.
-                    it will delete all data associated with the contract. Usually,
-                    admin rights are required.
+                    it will delete all data associated with the contract.
+
+        Raises:
+            ConflictError: If `hard` is False and the contract's data table
+                holds rows.
         """
         if hard:
-            # if in active or suspended status, change to retired first
-            # if in draft status, this will raise an error, which is fine
-            try:
-                self.change_status(name, "Retired")
-            except Exception:
-                pass
             # delete all associated data
             try:
                 self._drop_data_table(name)
@@ -160,48 +143,14 @@ class ContractService:
             # be silent if the contract does not exist
             return
 
-    def change_status(
-        self,
-        name: str,
-        status: ContractStatus,
-    ) -> str:
-        """Change the status of a contract. Allowable status transitions are enforced
-        by the CROSS platform. The allowable statuses are:
-            1. Draft
-            2. Active
-            3. Suspended
-            4. Retired
-        Allowed transitions:
-            - Draft -> Active
-            - Active -> Suspended
-            - Suspended -> Active
-            - Active -> Retired
-            - Suspended -> Retired
-
-        Args:
-            name (str): The name of the contract to change status.
-            status (ContractStatus): The new status for the contract.
-
-        Raises:
-            httpx.HTTPStatusError: If the request fails.
-
-        Returns:
-            str: The updated status of the contract.
-        """
-        payload = {"status": status}
-        res = self._client.patch(f"{self._route}{name}/state", json=payload)
-        raise_from_response(res)
-        return res.json()
-
     def _drop_data_table(self, name: str) -> None:
         """Drop the table storing the data for the given contract.
 
         This is a decommissioning operation: it discards the data of **every**
-        project that submitted under the contract, not only the caller's, and
-        requires the contract to be `Retired`. It is restricted to
-        administrators and is irreversible. `_delete_data` is the narrower,
-        separate operation: it removes only the rows one project owns and
-        requires the contract to be `Active`.
+        project that submitted under the contract, not only the caller's. It is
+        restricted to administrators and is irreversible. `_delete_data` is the
+        narrower, separate operation: it removes only the rows one project
+        owns.
 
         Args:
             name (str): The name of the contract whose data table to drop.
@@ -302,8 +251,7 @@ class ContractService:
         Filters must be non-empty unless `confirm_delete_all` is set, which
         removes every row the resolved project owns under this contract while
         leaving the table in place. `_drop_data_table` is the wider, separate
-        operation: it drops the whole table across every project and requires
-        the contract to be `Retired`.
+        operation: it drops the whole table across every project.
 
         Values may be str/int/float/bool (or lists thereof for multi-value
         equality) and are stringified before being sent as query parameters.
