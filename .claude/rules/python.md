@@ -23,6 +23,12 @@ These apply to **all** Python code in this repository, application and tests ali
   application's job.
   - The one exception is the existing named logger `logging.getLogger("crossclient")`
     in `crossclient/logger.py`.
+  - The only exception to "never `print`" is progress for interactive users behind an
+    explicit opt-in flag (e.g. `verbose: bool = False`), off by default, and only in
+    the high-level, user-facing layer. Transport and core logic never print; they
+    expose a hook (e.g. a progress callback) that the user-facing layer prints from.
+  - Diagnostic output still goes through `logging`, whatever the flag says. The
+    exception doesn't allow configuring handlers to make log output visible.
 
 ## Docstrings
 
