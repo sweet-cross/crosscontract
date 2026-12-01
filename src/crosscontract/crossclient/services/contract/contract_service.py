@@ -41,7 +41,9 @@ class ContractService:
             contract (CrossContract): The contract data to create.
 
         Raises:
-            httpx.HTTPStatusError: If the request fails.
+            CrossClientError: If the request fails. Raised via
+                `raise_from_response` as a more specific client exception such
+                as `ConflictError` or `PermissionDeniedError`.
 
         Returns:
             ContractResource: The created contract object.
@@ -101,7 +103,9 @@ class ContractService:
             name (str): The name of the contract.
 
         Raises:
-            httpx.HTTPStatusError: If the request fails.
+            CrossClientError: If the request fails. Raised via
+                `raise_from_response` as a more specific client exception such
+                as `ResourceNotFoundError`.
 
         Returns:
             ContractResource: The contract resource object.
@@ -121,13 +125,17 @@ class ContractService:
 
         Args:
             name (str): The name of the contract to delete.
-            hard (bool): Whether to perform a hard delete (including data).
-                Note: This is a dangerous operation and should be used with caution.
-                    it will delete all data associated with the contract.
+            hard (bool, optional): Whether to drop the data table first. This
+                deletes all data associated with the contract, across every
+                project, and cannot be undone. Defaults to `False`.
 
         Raises:
-            ConflictError: If `hard` is False and the contract's data table
-                holds rows.
+            ConflictError: If the contract's data table still holds rows. With
+                `hard=True`, this means dropping the table failed.
+            CrossClientError: If the request fails for any other reason.
+                Raised via `raise_from_response` as a more specific client
+                exception such as `PermissionDeniedError`. A missing contract
+                raises nothing.
         """
         if hard:
             # delete all associated data

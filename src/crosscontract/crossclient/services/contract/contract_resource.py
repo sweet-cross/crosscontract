@@ -261,9 +261,9 @@ class ContractResource:
 
         This is a decommissioning operation: it discards the data of **every**
         project that submitted under this contract, not only the caller's. It
-        is restricted to administrators. To remove only the rows owned by one project, use
-        `delete_data()` — with `confirm_delete_all=True` to clear that
-        project's rows entirely.
+        is restricted to administrators. To remove only the rows owned by one
+        project, use `delete_data()` — with `confirm_delete_all=True` to clear
+        that project's rows entirely.
 
         Raises:
             CrossClientError: If the request fails. Raised via

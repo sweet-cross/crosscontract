@@ -219,8 +219,8 @@ class TestDelete:
         assert respx.calls.last.request.url == delete_url
 
     @respx.mock
-    def test_delete_contract_hard(self, service: ContractService):
-        """Test deleting a contract successfully."""
+    def test_delete_contract_hard(self, service: ContractService) -> None:
+        """A hard delete drops the table, swallows its failure, then deletes."""
         contract_name = "contract_to_delete"
         delete_url = f"{CONTRACTS_URL}{contract_name}"
 
@@ -232,15 +232,16 @@ class TestDelete:
         # Call delete method
         service.delete(contract_name, hard=True)
 
+        service._drop_data_table.assert_called_once_with(contract_name)
         # Verify that the delete route was called
         assert respx.calls.last.request.method == "DELETE"
         assert respx.calls.last.request.url == delete_url
 
     @respx.mock
-    def test_delete_contract_with_data_raises_conflict(
+    def test_delete_contract_propagates_conflict(
         self, service: ContractService
     ) -> None:
-        """A non-hard delete of a contract whose table holds rows raises."""
+        """A 409 from the CROSS platform reaches the caller as `ConflictError`."""
         contract_name = "contract_with_data"
         respx.delete(f"{CONTRACTS_URL}{contract_name}").respond(
             409, json={"detail": "data table is not empty"}

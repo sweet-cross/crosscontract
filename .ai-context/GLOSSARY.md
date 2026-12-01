@@ -68,8 +68,8 @@ _Avoid_: Registry (the former name; `CrossRegistry` remains as a subclass of `Cr
 
 **Client**:
 The lower-level access layer to the **CROSS platform**, offering every operation the
-platform does, including managing **Contracts**. The **Reader** and
-the **Submitter** stand on it. `CrossClient` in code.
+platform does, including managing **Contracts**. The **Reader** and the **Submitter**
+stand on it. `CrossClient` in code.
 
 **Submitter**:
 The provider-facing access layer, and the mirror of the **Reader** on the write side:
