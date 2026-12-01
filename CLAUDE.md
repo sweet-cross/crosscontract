@@ -12,11 +12,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Where to look
 
-- **Before naming** a new domain concept, model, or field, read
-  `.ai-context/GLOSSARY.md`, if it exists, and use its terms.
-- **Before proposing or making an architectural change**, check the ADRs in
-  `.ai-context/adrs/`, if any exist. If the change conflicts with an accepted ADR, say so and
-  ask; don't silently deviate.
+Each kind of fact has one home. Put it there, and don't restate it elsewhere:
+
+| Fact | Home |
+| --- | --- |
+| What a domain term means | `.ai-context/GLOSSARY.md` |
+| A decision and why it was made | `.ai-context/adrs/` |
+| What code does: arguments, defaults, errors | docstrings (rendered as the API reference) |
+| Where things live, and the rules for changing them | this file |
+
+- **Before naming** a new domain concept, model, or field, read the glossary and use its terms.
+- **Before proposing or making an architectural change**, check the ADRs. If the change
+  conflicts with an accepted ADR, say so and ask; don't silently deviate.
 - **Python and test conventions** are in `.claude/rules/python.md` and
   `.claude/rules/tests.md`; they load automatically when you work on matching files.
 
@@ -33,9 +40,13 @@ documentation on GitHub Pages.
 
 The project is managed with **uv**. Never suggest `pip`.
 
-Commands, branching and release flow are in the contributing guide:
-
-@CONTRIBUTING.md
+```bash
+uv sync --group dev                                    # install dependencies
+uv run pytest src/tests/path/test_file.py::test_name   # run a single test
+uv run ruff check src/ && uv run ruff format src/      # lint and format
+uv run mypy src/crosscontract/                         # type-check
+uv run --group docs mkdocs build --strict              # build the docs
+```
 
 **Add a dependency:**
 ```bash
@@ -45,16 +56,22 @@ uv add --group dev <package>      # development-only
 uv add --group docs <package>     # documentation
 ```
 
+Branch off `dev` and open PRs into `dev`; the PR title must be a conventional commit,
+because it becomes the squash commit that versioning reads. Branching, releases and the
+`make` shortcuts are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Working rules
 
-### Do not run validation automatically
+### Do not run broad validation automatically
 
-Do **not** run tests, linting, formatting, type-checking, coverage, or any other
-validation command (`pytest`, `ruff`, `pre-commit`, `mypy`, `coverage`, `make`, ...) on your
-own initiative. After making changes, stop and **ask for permission** before running
-any of them. Only run a validation command when the user has explicitly asked for it
-or granted permission in the current exchange. Permission is per request and does not
-carry over to the next one.
+You may run specific tests by node ID: the tests you wrote or changed, or the ones a
+task names. Run them with `uv run pytest <node IDs>`.
+
+**Ask first** before anything broader: the full suite or a whole test file, linting,
+formatting (it changes files), type-checking, coverage, pre-commit, `make` targets
+(`ruff`, `mypy`, `coverage`, `pre-commit`, `make`, ...). Skip asking only when the user
+has explicitly asked for it or granted permission in the current exchange. Permission
+is per request and does not carry over to the next one.
 
 ### Implement only what was asked, as simply as possible
 
@@ -78,7 +95,8 @@ abstraction is warranted, propose it and let the user decide.
 `.ai-context` holds both working documents (plans, work packages in
 `.ai-context/wps/` — deleted once the work ships or is dropped; git history is the
 archive) and durable ones: the glossary, the ADRs, and `.ai-context/additional_info/`
-(the vendored Frictionless JSON Schemas), which must not be deleted. Code,
+(the vendored Frictionless JSON Schemas, the reference the schema layer must stay
+compatible with), which must not be deleted. Code,
 docstrings, comments, committed documentation, and durable documents must never
 reference working documents: no plan or work-package file names, task numbers ("task 07"),
 work-package labels, or phrases like "the Step 3 draft". Once the working document
@@ -87,140 +105,71 @@ instead. If it is unclear whether a document in `.ai-context` is durable, ask.
 
 ## Architecture
 
-The root `crosscontract/__init__.py` exposes only the entry points — `CrossClient`, `CrossReader`, `CrossRegistry`, `CrossSubmitter` — and the two contracts handed to them, `CrossContract` and `SubmissionContract`. Everything else is imported from its subpackage (`crosscontract.contracts`, `crosscontract.handlers`, `crosscontract.crossclient`, …). `_standards/` is an internal module (not re-exported) holding faithful models of the upstream Frictionless standard.
+### Packages
 
-### `contracts/` — The declarative layer: contracts and the specs that name them
+| Package | Holds | ADRs |
+| --- | --- | --- |
+| `contracts/` | The declarative layer: the contract classes (`BaseContract`, `CrossContract`, `SubmissionContract`), the schema with its fields, adapters (pandera, pydantic) and validation checks, and the specs that name contracts — `submission/` (extraction), `release/`, `fetching/`, `readers/` (Excel layout) | 0001, 0002, 0004, 0006, 0008, 0009, 0010, 0012, 0014 |
+| `_standards/frictionless/` | Internal, permissive mirror of the upstream Frictionless models; no CROSS logic | 0003 |
+| `transformations/` | Self-running DataFrame operations, each a thin model whose `apply` delegates to a pure function | |
+| `crossclient/` | The HTTP transport: `CrossClient`, with `client.contracts` and `client.submissions` and their per-item resources | 0005 |
+| `handlers/` | Offline execution of the specs: the file readers and `SubmissionHandler` | 0011 |
+| `exceptions/` | Every exception class of the package | |
+| `services/` | The high-level entry points: `reader/` (`CrossReader`), `submitter/` (`CrossSubmitter`), `package_creator/` (`create_data_package`) | 0003, 0007, 0013 |
+| `_helpers/` | Internal, dependency-free helpers | |
 
-**`contracts/contracts/`** — The contract classes:
-- `BaseContract` (Pydantic model): minimal contract with `name` + `tableschema`. Intended for custom contract definitions outside the CROSS platform. Loads from YAML/JSON via `from_file()`.
-- `CrossContract(BaseContract, CrossMetaData)`: the full contract for the CROSS platform, adding `title`, `description`, `tags`, and `contract_type`. The `contract_type` field (`"General"` | `"Dimension"` | `"ValueVariable"` | `"FlexibleDimension"` | `"Submission"`) drives a discriminated union: it is resolved through `CONTRACT_TYPE_TO_TABLE_TYPE` and the resulting `table_type` is injected into the `tableschema` dict before validation, so callers never set `table_type` manually.
-- `CrossContract.from_server()` / `to_server()`: strip/restore the `tableschema` for `Dimension` contracts because the server owns that schema.
-- `ContractResolver` protocol: used to look up contracts by name during `validate_references()`.
-
-**`contracts/schema/`** — The schema classes:
-- `TableSchema`: base Frictionless-compatible schema with `fields`, `primaryKey`, `foreignKeys`, and optional `fieldDescriptors`. Supports `__getitem__` (by index or name) and provides conversion helpers: `to_pandera_schema()`, `to_pydantic_model()`, `validate_dataframe()`.
-- Discriminated union via `table_type`: `TableSchema` ("General") | `DimensionSchema` ("Dimension") | `ValueVariableSchema` ("ValueVariable") | `FlexibleDimensionSchema` ("FlexibleDimension").
-- `BaseDimensionSchema` (abstract): enforces self-only foreign keys and a required primary key. Subclassed by `DimensionSchema` and `FlexibleDimensionSchema`.
-- `DimensionSchema`: rigid template (id, level, parent_id, label, description). Rejects any user-provided fields.
-- `FlexibleDimensionSchema`: user-defined fields, but mandates `label` and `description` fields.
-- `_mandatory_fields` class variable: list of `MandatoryField` specs validated at schema construction time.
-- Vendored copies of the upstream Frictionless JSON Schemas (`table-schema.json`, `data-resource.json`, `data-package.json`, `tabular-data-resource.json`) live in `.ai-context/additional_info/` — the authoritative reference for what fields, types, and constraints the schema layer must stay compatible with. Reference only; no code loads them at runtime. The `_standards/frictionless/` package (below) is a faithful pydantic mirror of these.
-
-**`contracts/schema/adapters/`** — Converts `TableSchema` to external formats:
-- `pandera_pandas/`: `PanderaAdapter` builds a `pandera.DataFrameSchema` in two halves — `create_base_schema()` for the columns, `_derive_checks()` for the checks the schema requires of its own data. `field_convertors.py` holds one converter class per field type behind the `get_field_converter` factory. Coercion is set per column, not on the schema; `StringFieldConverter` opts out: text passes, whole numbers become strings, anything else is rejected (see ADR 0014). Reached publicly through `TableSchema.to_pandera_schema()`; the adapter class itself is not re-exported from `contracts/schema/`.
-- `PydanticAdapter`: generates a dynamic Pydantic model class.
-
-**`contracts/schema/validation/`** — Runs a schema against a DataFrame:
-- `checks/`: a check is a pydantic model holding what it needs, callable as `__call__(df) -> pd.Series`, rendering itself via `to_pandera() -> list[pa.Check]`. `base_checks.py` (`IsUnique`, `IsIn`, `IsNotIn`, `IsNotNull`, `IsSubsetOf`) names mechanics rather than meanings — what a rule means on a given schema is a `label` supplied at derivation. `reference_checks.py` (`IsValidPrimaryKey`) and `dimension_checks.py` (`IsValidCrossDimension`) are composites that unpack into one pandera check per sub-rule, so a report names the rule that broke.
-- `validate_dataframe.py`: executes a `pa.DataFrameSchema` and translates pandera exceptions into `SchemaValidationError`.
-- `PanderaAdapter._derive_checks` is the only place a schema becomes checks, and it takes existing values as optional arguments. **The key checks are opt-in**: `None` for `primary_key_values` / `foreign_key_values` leaves those checks out entirely, while an empty collection runs them with nothing to compare against. A `Dimension`'s hierarchy and the field constraints run either way. See ADR 0006.
-
-**`contracts/schema/fields/`** — Field types (`IntegerField`, `NumberField`, `StringField`, `DateTimeField`, `ListField`), all discriminated by `type`. Each carries a typed `constraints` submodel (e.g. `min`/`max` for numbers, `pattern`/`maxLength` for strings).
-
-**`contracts/submission/`** — The submission contract and its declarative specs (see ADR 0010):
-- `submission_contract.py` — `SubmissionContract`: a contract whose `tableschema` describes the bundle itself, plus `project_name`, an `extraction` block, a `replace_key`, and an optional `excel_processor`. The `tableschema` must declare neither `primaryKey` nor `foreignKeys` — nothing is stored under a bundle's name, so those belong to the contracts its targets name. Field constraints are unaffected. `excel_processor` (an `ExcelProcessor` from `contracts/readers/`) is checked here: each wide sheet's `header_field` and `value_field` must be `tableschema` fields. Without it, an Excel bundle is still accepted and read from its first sheet as one long sheet.
-- `extraction/` — the declarative split instructions: `Target` (which rows go to which target contract, and the transformations applied on the way) and `ExtractionInstructions` (the routing column, the reusable transformation profiles, and the targets).
-
-**`contracts/release/`** — The release specs (see ADR 0012). `release_specification.py` holds the build-recipe models: `CrossDataResourceReleaseSpec` (per-resource descriptive overrides + a `DataInstructions` wrapping a `FetchSpec` from `contracts/fetching/`; `name` defaults to the fetch contract) and `CrossDataPackageReleaseSpec` (authored package metadata + `resources`, with a unique-resource-name validator). Both specs are re-exported from `contracts/`; `DataInstructions` only from `contracts/release/`.
-
-**`contracts/readers/`** — The reader specs. `specs.py` holds `ExcelProcessor` / `ExcelSheet` / `WideLayout`: the optional declaration of an Excel bundle's sheets and which of them are laid out wide. Reached through `SubmissionContract.excel_processor`; executed by `handlers/readers/excel_reader.py`.
-
-**`contracts/fetching/`** — The fetch specs, exported from `crosscontract.contracts.fetching` only:
-- `fetch_spec.py` — `FetchSpec`: the `contract` to fetch, the release file `format` (`csv` | `parquet`), row `filters` (column → allowed values) and per-column `aggregation`. Its `get_data_kwargs` property turns `filters` and `aggregation` into the keyword arguments of `CrossDataVariable.get_data`, with empty values as `None`. Used as `DataInstructions.fetch` in `contracts/release/`; run by `fetch_data` in `services/package_creator/`.
-- `aggregation_spec.py` — `AggregationSpec` (`dict[str, ColumnAggregation]`). A `ColumnAggregation` is one of four forms: an `int` (roll up to that level), a list of target IDs, a `LevelKeepSpec` (`level` plus IDs to `keep` out of the roll-up), or any other dict as a raw mapping. A dict with `keep` but no `level` is rejected.
-
-### `_standards/frictionless/` — Faithful, permissive Frictionless models (internal)
-
-A pydantic mirror of the upstream Frictionless standard, distinct from the stricter `contracts/` layer: every model is `extra="allow"` and carries no CROSS domain logic, so the standard's extensibility rides through losslessly. Internal — not re-exported from the top-level package.
-
-- `fields.py` — permissive field models (`StringField`, `IntegerField`, … discriminated by `type`) with typed `constraints` submodels.
-- `table_schema.py` — the permissive `TableSchema` (`fields`, `primaryKey`, `foreignKeys`, `missingValues`).
-- `metadata.py` — reusable metadata building blocks composed by the descriptors: `BaseMetaData` (fields identical in both descriptors), `ResourceMetaData` / `PackageMetaData` (descriptive parts), `FileMetaData` (the physical data binding), plus the permissive leaf models `Source`, `License`, `Contributor`. Also defines `FRICTIONLESS_NAME_PATTERN` (the resource/package `name` pattern, which permits `/`).
-- `descriptors.py` — thin compositions: `DataResource(ResourceMetaData, FileMetaData)` and `DataPackage(PackageMetaData)` (adds the required `resources` array). The Frictionless `schema` key maps to a `table_schema` field (via `alias`) to avoid shadowing `BaseModel.schema`.
-
-### `transformations/` — Self-running DataFrame operations
-
-Each transformation is a spec that runs itself: a thin pydantic model, discriminated by `type`, whose `apply(df)` delegates to a pure function in the same module and returns a new DataFrame. Transformations know nothing about schemas or contracts. Specs in `contracts/` compose them (`Target.transformations` and the transformation profiles of `ExtractionInstructions`), and `SubmissionHandler` runs them. Every transformation and its pure function is exported from `crosscontract.transformations`, not from the top-level package.
-
-- `base.py` — `BaseTransformation`, the abstract base (`extra="forbid"`, abstract `apply`).
-- `column_transformations.py` — `CastColumn`, `MapColumnValues`, `ParseDatetimeColumn` and their pure functions `cast_column`, `map_column_values`, `parse_datetime_column`.
-- `dataframe_transformations.py` — `RenameColumns`, `DropColumns`, `DropRowsByValue` and their pure functions `rename_columns`, `drop_columns`, `drop_rows_by_value`.
-- `union.py` — `TransformationUnion`, the `type`-discriminated union used as a field type.
-
-### `crossclient/` — HTTP client for the CROSS platform
-
-- `CrossClient`: synchronous `httpx.Client` wrapper. Authenticates on construction (JWT Bearer token), re-authenticates automatically on 401. Exposes `client.contracts` as a `ContractService` and `client.submissions` as a `SubmissionContractService`. Use as a context manager or call `close()` explicitly.
-- `services/contract/` holds `ContractService`, `ContractResource` and `CrossContractResolver`; `services/submission/` the submission counterparts below. Both are re-exported from `crossclient.services` and `crossclient`.
-- `exception_factory.py` holds `raise_from_response`, which turns an error response into the matching `CrossClientError`. The exception classes themselves live in `exceptions/`.
-- `ContractService`: CRUD operations on contracts (`create`, `get`, `get_list`, `delete`, `change_status`). Also manages data upload (`_add_data`) and retrieval (`_get_data` — uses parquet format).
-- `ContractResource`: per-contract handle returned by the service. Wraps the `CrossContract` instance and `status`. Exposes `add_data(df)` (validates against schema before upload) and `get_data()`.
-- `services/submission/` — the `/api/v1/submission` endpoints:
-  - `SubmissionContractService`: `create` (POSTs, then re-`get`s, because the POST response carries no contract), `get`, `overview(project_name)` (DataFrame of the project's submission contracts), `delete`, `set_allow_submissions`, `get_submission(uuid)`, `list_submissions(name)`, and the private `_upload_submission(name, file, filename)`, which posts a bundle file unchanged (the platform reads its format from the filename extension). List endpoints are paged on the server; the service sends no `limit`, so one request returns every item.
-  - `SubmissionContractResource`: per-submission-contract handle holding the `SubmissionContract`, `project_name` and `allow_submissions` (`title`/`description`/`tags` read through to the contract). Exposes `set_allow_submissions`, `delete`, `refresh`, `submissions()`, `validate_submission(df, ...)` (runs `SubmissionHandler.validate_submission` on the stored contract with a `CrossContractResolver`) and `submit(df, filename=None, validate=True)` (validates with the defaults, then uploads the bundle as delivered as parquet; `filename` is a stem, defaulting to the contract name plus a UTC timestamp).
-  - `schemas.py`: `SubmissionContractEntryPayload` (the parsed read response) and `Submission` with its `SubmissionState` literal, mirroring the server's `SubmissionResponse`.
-
-### `handlers/` — Offline execution of specs (see ADR 0011)
-
-Runs what the specs in `contracts/submission/` and `contracts/readers/` declare: reading a delivered bundle — one wide file carrying many variables — splitting it back into per-variable contracts, and validating the result. The ingress mirror of `services/package_creator/`. Depends only on `contracts`, `transformations` and `exceptions`, and reaches the platform only through the `ContractResolver` protocol.
-
-- `readers/` — `read_csv_file_bytes` / `read_csv_file` and `read_parquet_file_bytes` / `read_parquet_file`: a bytes core plus a path wrapper per format, taking no contract. The CSV and Excel readers follow the Frictionless default `missingValues: [""]`, shared as `NA_VALUES` in `constants.py`: `keep_default_na=False` with only the empty cell as a missing value, so any other text (the country code `"NA"`, `"null"`, `"NaN"`) stays a string. The CSV reader also requires UTF-8 and raises on bad lines. The bytes cores raise `FileReadError` for content that cannot be read; any other error, and `FileNotFoundError` from the path wrappers, propagates unchanged.
-- `readers/excel_reader.py` — `read_excel_workbook_bytes(processor, field_names, data)` turns a workbook given as bytes into one long frame (a wide sheet keeps the columns in `field_names` as identifiers and melts the rest), reading with the shared NA setting so `"NA"` stays a string. With `processor=None` it reads the first sheet as one long sheet. `read_excel_bundle_bytes(contract, data)` and `read_excel_bundle(contract, filename)` delegate to it with the contract's `excel_processor` (which may be `None`) and `tableschema` field names. All raise `FileReadError` for an unreadable workbook or a layout mismatch.
-- `submission_handler.py` — `SubmissionHandler`: the executor that applies a contract's extraction instructions to a delivered bundle. Extraction is `extract_target_data` / `transform_target_data` / `get_target_data` per target, plus `unclaimed_rows` for the bundle rows no target claims. Validation is `validate_target` (one target's extracted rows against the contract it names) and `validate_targets` (every target, or a named selection, collecting each failure into a `TargetValidationError` instead of stopping at the first). `validate_submission(resolver, ...)` runs the full submission validation — the bundle against its own `tableschema`, then unclaimed rows (`UnclaimedRowsError`), then every target — stopping at the first step that fails. It defaults `check_existing_primary_key` to `False`, because a submission replaces the rows stored under its `replace_key`; the other checks default to on. Target contracts arrive from the caller or through a `ContractResolver`; the handler never constructs one.
-
-### `exceptions/` — Package-wide exceptions
-
-Holds every exception class of the package, all exported from `crosscontract.exceptions` and from nowhere else. It imports nothing from the rest of the package (only pandas and pandera), so any layer can raise or catch them.
-
-- `schema_exceptions.py` — `SchemaValidationError`, raised by `validate_dataframe`. It parses pandera's failure report into rows (`errors`, `to_list`, `to_pandas`). Its `CHECK_COLUMNS_PATTERN` reads the message format the checks in `contracts/schema/validation/checks/` write (`Columns '<cols>' in check '<label>' …`); `check_descriptions.py` reads the same format, so change all three together.
-- `check_descriptions.py` — `describe_check`, which turns a pandera check string into the plain-English `check_description` each failure row carries, falling back to the string itself. It matches pandera's check-string format and the key checks' messages, which depend on the `label` set in `PanderaAdapter._derive_checks` and the closing phrase of each check's `failure_message`. Used by `SchemaValidationError` and not exported from `crosscontract.exceptions`.
-- `submission_exceptions.py` — `TargetValidationError` (the aggregate raised by `validate_targets`, holding one `SchemaValidationError` per failing target keyed by target name) and `UnclaimedRowsError` (raised when a bundle holds rows no target claims, carrying those rows).
-- `reader_exceptions.py` — `FileReadError`, raised by every file reader (CSV, parquet, Excel) for content that cannot be read in its format or a workbook that does not match its Excel layout. The message is the user-facing text.
-- `client_exceptions.py` — the `CrossClientError` family (`ValidationError`, `RequestValidationError`, `UnprocessableEntityError`, `AuthenticationError`, `PermissionDeniedError`, `ResourceNotFoundError`, `ServerError`, `ConflictError`), raised by `raise_from_response` in `crossclient/`.
-
-### `services/` — High-level layer over the CROSS platform
-
-One subpackage per job a user does on the platform, each standing on a `CrossClient` (the package creator through a `CrossReader`): reading data, submitting it, and building a data package. `services/__init__.py` exports `CrossReader`, `CrossRegistry`, `CrossSubmitter` and `create_data_package`; the root re-exports the three classes but not `create_data_package`. Each subpackage exports only its own names.
-
-**`services/reader/`** — the data consumer's entry point:
-- `CrossReader` (`reader.py`): wraps a `CrossClient`. Lazy-loads variables by name via `add_variable()` / `get_variable()`. Supports attribute access (`reader.my_variable`) and item access (`reader["my_variable"]`). Automatically resolves foreign key relationships by fetching referenced dimension contracts.
-- `CrossRegistry(CrossReader)`: the former name, kept as a plain subclass. Code inside the package uses `CrossReader` only.
-- `variables/` — `CrossDataVariable`: holds a fetched `ContractResource` and its resolved `CrossDimension` objects. Main entry point is `get_data()`, which supports filtering, dimension aggregation (by level, target ID list, or custom mapping), title relabeling (`use_titles=True`), and column selection. `CrossDimension`: dimension-specific variable. Exposes `label_map`, `ancestor_maps` (precomputed per-level), and `get_ancestor_map_by_ids()` for aggregation.
-
-**`services/submitter/`** — `CrossSubmitter`: the data provider's entry point, constructed like `CrossReader`. Its methods take the name of a submission contract stored on the platform and pass through to `client.submissions.get(name)`: `validate_submission(name, df, ...)` and `submit(name, df, filename=None, validate=True)`. `submit_file(name, path, filename=None, validate=True)` reads the file with the reader for its extension (`.csv`, `.parquet`, or `.xls/.xlsx/.xlsm/.ods` through `read_excel_bundle` with the fetched contract), rejects any other extension with `ValueError`, and delegates to `submit`. A local `SubmissionContract` is validated with `SubmissionHandler(contract, df).validate_submission(resolver)` directly.
-
-**`services/package_creator/`** — Contract → Frictionless Data Package adapter. A stateless adapter that turns CROSS contracts into a Frictionless Data Package (a zip on disk). It assembles the permissive `_standards.frictionless` `DataResource` / `DataPackage` models directly — there are no bespoke descriptor classes (see ADR 0003). The spec models come from `contracts/release/`.
-- `create_data_package.py` — `create_data_package(registry, release_spec, fn_out)`: the slim orchestrator. `registry` is a `CrossReader`. Loads the spec from a YAML/JSON path (or accepts an instance), then delegates.
-- `_resolve_resource.py` — `fetch_data` (fetches the variable a `FetchSpec` names via the reader's trusted path, passing `get_data_kwargs` to `get_data`), `build_data_resource` (overlay contract metadata with the spec field-by-field, embed the contract `schema`, derive `path`/`profile` from `format`), and `resolve_resources` (the per-resource loop: empty data is warned-and-skipped; an all-empty release raises).
-- `_resolve_package.py` — `save_data_package`: writes each resource's data file plus `datapackage.json` and `datapackage.yaml` into the output zip.
-
-### `_helpers/` — Internal, dependency-free helpers
-
-Not re-exported from the top-level package. `_pydantic.py` holds reusable pydantic types (`OptionalNonEmptyList`, which collapses `[]`→`None` for Frictionless `minItems: 1` optional arrays); `_io.py` holds `read_yaml_or_json_file` and `dump_to_file`.
+The root `crosscontract/__init__.py` exposes only `CrossClient`, `CrossReader`,
+`CrossRegistry`, `CrossSubmitter`, `CrossContract` and `SubmissionContract`; everything
+else is imported from its subpackage, and each `services/` subpackage exports only its
+own names. `_standards/` and `_helpers/` are not re-exported. `CrossRegistry` is the
+former name of `CrossReader`, kept as a plain subclass; code inside the package uses
+`CrossReader` only.
 
 ### Import graph
 
-The import graph runs one way — `constants`, `exceptions` ← `transformations` ← `contracts` ← `handlers` ← `crossclient` ← `services`. The specs live in `contracts/`, their execution in `handlers/` (submission) or `services/package_creator/` (release and fetching, which fetches through the reader), the transport in `crossclient/`, and `services/` holds the high-level entry points. `transformations/` sits below `contracts/`: its specs run themselves, and specs in `contracts/` compose them. Inside `services/`, `package_creator/` imports `reader/`. `exceptions/`, like `constants`, is a base: it imports nothing from the rest of the package.
+The import graph runs one way — `constants`, `exceptions` ← `transformations` ← `contracts` ← `handlers` ← `crossclient` ← `services`. Inside `services/`, `package_creator/` imports `reader/`.
 
 - Never import `services/` from any other package (only the root `__init__.py` re-exports it), never import `crossclient/` from `handlers/`, and never import any other package from `exceptions/`.
 - Code inside the package never imports from the root `crosscontract/__init__.py`.
 - Exceptions are imported only from `crosscontract.exceptions`.
 - Sibling modules import the Frictionless models from `crosscontract._standards.frictionless`.
+- `handlers/` reaches the platform only through the `ContractResolver` protocol.
 
-### Key design patterns
+### Design rules
 
-- **Discriminated unions**: `contract_type` on `CrossContract` selects the schema's `table_type` via the `CONTRACT_TYPE_TO_TABLE_TYPE` table in `contracts/contracts/cross_contract.py`. The mapping is **not** the identity: `Submission` resolves to the `General` table type, because a submission bundle needs its own contract type but not its own schema. The two vocabularies are deliberately separate so several contract types can share one schema — never assume the two strings are equal, and never add an empty schema class just to give a contract type a discriminator target. The `_inject_table_type` validator bridges them automatically.
-- **Adapters are stateless class methods**: call `Adapter.convert_schema(schema, ...)` directly; the adapter pattern exists for extensibility but doesn't require instantiation in practice.
+- **Contract type ≠ table type.** `contract_type` selects the schema's `table_type`
+  through `CONTRACT_TYPE_TO_TABLE_TYPE`; the mapping is not the identity (see **Table
+  type** in the glossary). Never compare the two strings, and never add an empty schema
+  class to give a contract type a target.
+- **Checks come from one place.** `PanderaAdapter._derive_checks` is the only place a
+  schema becomes checks; callers pass existing values, never checks (ADR 0006).
+- **Adapters are stateless class methods**: call `Adapter.convert_schema(schema, ...)`
+  without instantiating.
+- **Only the empty cell is missing.** The CSV and Excel readers use `NA_VALUES` from
+  `handlers/readers/constants.py`, so text such as `"NA"` stays a string.
+- **No output from the library.** The one `print` is `CrossSubmitter`'s opt-in
+  `verbose` progress; `crossclient/` only logs.
+- **List requests send no `limit`.** The platform pages list endpoints, and a request
+  without `limit` returns every item.
 
 ### Naming pitfalls
 
-- **Two `name` patterns, deliberately distinct**: `CONTRACT_NAME_PATTERN` (in the dependency-free `constants.py`, so every package can import it) is the strict contract/field identifier — no `/`; `FRICTIONLESS_NAME_PATTERN` (in `_standards/frictionless/metadata.py`) is the looser standard resource/package identifier that permits `/`. The contract pattern is a subset, so any contract name is also a valid Frictionless name.
-- **Two classes named `TableSchema`**: the permissive `crosscontract._standards.frictionless.table_schema.TableSchema` shares its bare name with the strict contract `TableSchema` in `contracts/schema/`; disambiguate by module.
-- **Two packages named `submission`**: `crosscontract.contracts.submission` holds the declarative specs (`SubmissionContract`, `ExtractionInstructions`, `Target`), executed offline by `SubmissionHandler` in `crosscontract.handlers`; `crosscontract.crossclient.services.submission` the HTTP transport (`SubmissionContractService`, `SubmissionContractResource`, `Submission`). The high-level `CrossSubmitter` lives in `crosscontract.services.submitter`. Name the full path when referring to any of them.
-- **Two packages named `services`**: `crosscontract.crossclient.services` is the transport (`ContractService`, `SubmissionContractService` and their resources, reached as `client.contracts` / `client.submissions`); `crosscontract.services` is the high-level layer (`CrossReader`, `CrossSubmitter`, `create_data_package`). Name the full path when referring to either.
+- **Two `name` patterns**: `CONTRACT_NAME_PATTERN` (in `constants.py`) is the strict
+  contract/field identifier, without `/`; `FRICTIONLESS_NAME_PATTERN` (in
+  `_standards/frictionless/metadata.py`) is the looser resource/package identifier that
+  permits `/`.
+- **Two `TableSchema` classes**: the permissive one in `crosscontract._standards.frictionless.table_schema`
+  and the strict contract one in `contracts/schema/`; disambiguate by module.
+- **Two `submission` packages**: `crosscontract.contracts.submission` (the specs) and
+  `crosscontract.crossclient.services.submission` (the HTTP transport). Name the full path.
+- **Two `services` packages**: `crosscontract.crossclient.services` (the transport,
+  reached as `client.contracts` / `client.submissions`) and `crosscontract.services`
+  (the entry points). Name the full path.
 
 ## Workflow reminders
 
 - **Root exports change** (`crosscontract.__all__`) → update `src/tests/test_exports.py`, which pins the exact set of root exports.
 - **A module is moved or renamed** → update its `::: crosscontract.…` line in `docs/reference/*.md`; the API reference pages name module paths directly.
-- **The public API changes** → check the tutorial notebooks in `notebooks/`; `scripts/copy_notebooks_to_docs.py` copies them into the docs site.
+- **The public API changes** → check the user guide pages in `docs/` and the tutorial notebooks in `notebooks/`; `scripts/copy_notebooks_to_docs.py` copies the notebooks into the docs site.
 - **A new check is added** → make the string it reports identify it and carry its values, and add a rule for that string to `describe_check` in `exceptions/check_descriptions.py`, with a test; a check without a rule reaches users as its raw string. For a `pa.Check` in a field convertor, that string is its `name`, in pandera's `name(args)` form (a bare lambda reports as `<lambda>`). For a check class in `contracts/schema/validation/checks/`, it is the `failure_message()`, in the `Columns '<cols>' in check '<label>' …` form; the class's `name` field is the discriminator and is not reported.
+- **The check message format changes** → change the checks' `failure_message()`, `CHECK_COLUMNS_PATTERN` in `exceptions/schema_exceptions.py` and `describe_check` together; both readers parse that format.

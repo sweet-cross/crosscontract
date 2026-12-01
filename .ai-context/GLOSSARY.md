@@ -1,7 +1,8 @@
 # CrossContract
 
 The shared language of the `crosscontract` package: data **Contracts** that describe
-tabular datasets for the CROSS data platform, and the read layer that consumes them.
+tabular datasets for the CROSS data platform, and the layers that read data under them
+and submit it.
 This file is a glossary, not a spec — it defines what terms mean, not how they are
 implemented.
 
@@ -49,9 +50,8 @@ The kind of a **Schema** — which structural template the **Schema** follows. E
 **Contract type** maps to exactly one table type, but several contract types may share
 one: there are five contract types and four table types, and **Submission** maps onto
 the **General** table type because a submission bundle needs its own contract type but
-not its own schema. The mapping is therefore *not* the identity — never assume the two
-strings are equal, and never mint an empty schema class just to give a contract type a
-name of its own. Go through the mapping.
+not its own schema. The two are therefore never the same thing, even where they share a
+name.
 
 ### The platform and its access layers
 
@@ -67,18 +67,16 @@ The consumer-facing, **read-only** access layer: name a **Contract** and get a
 _Avoid_: Registry (the former name; `CrossRegistry` remains as a subclass of `CrossReader`)
 
 **Client**:
-The lower-level access layer to the **CROSS platform**, and currently the *only* write
-path — creating contracts, changing status, and submitting data go through it.
+The lower-level access layer to the **CROSS platform**, offering every operation the
+platform does, including managing **Contracts** and their lifecycle. The **Reader** and
+the **Submitter** stand on it. `CrossClient` in code.
 
 **Submitter**:
 The provider-facing access layer, and the mirror of the **Reader** on the write side:
 name a **Submission contract** stored on the platform and hand it a delivered bundle,
-and it runs the whole **Submission validation** or submits the bundle. It does neither
-itself: it fetches the submission contract through the **Client** and passes through,
-and the **Client** in turn runs the **Submission handler** against a **Contract
-resolver** that reads from the platform. Like the **Reader** it stands *on* a
-**Client**; unlike the **Submission handler** it is connected by definition — that is
-what distinguishes it from every other `Submission*` term, all of which run offline.
+and it runs the **Submission validation** or submits the bundle, then follows the
+submission while the platform processes it. Unlike every other `Submission*` term, it is
+connected to the platform by definition. `CrossSubmitter` in code.
 _Avoid_: submission client (the word **Client** names the layer beneath it), uploader,
 ingest client
 
@@ -231,10 +229,8 @@ _Avoid_: attribute, tag, descriptor (a **Field descriptor** is a different thing
 **General**:
 The legacy fallback **contract type**, predating the typed contracts. Any tabular
 contract that isn't a **Variable** or a **Dimension** (e.g. a mapping/bridge or lookup
-table). Should no longer be chosen for new contracts; its long-term fate (deprecate vs.
-keep as a generic escape hatch) is undecided while existing contracts migrate to the
-typed forms. **Submission** was added rather than reusing it, precisely to avoid
-deepening a dependency on a type whose deprecation is open.
+table). Should no longer be chosen for new contracts; whether it is deprecated or kept as
+a generic escape hatch is undecided.
 
 The **General** *table type* is not legacy in the same way, and this is the one place
 the two vocabularies visibly come apart: **Submission** maps onto it, so the structural
@@ -283,16 +279,14 @@ the root, `<parent_id>_other` at each sub-level — so uncategorised data has a 
 
 **Data Resource**:
 A **Contract** bound to a physical data file — the contract's descriptive metadata *plus*
-a **Data specification**, so it is self-contained and ships alongside its file. There is no
-bespoke CROSS class for this: a Data Resource *is* a Frictionless resource descriptor,
-emitted by the **Release adapter**.
+a **Data specification**, so it is self-contained and ships alongside its file. It *is* a
+Frictionless resource descriptor.
 _Avoid_: file descriptor, dataset (when meaning the bound resource)
 
 **Data specification**:
 The file-binding part a bare **Contract** lacks — `path`, `format` (`csv` | `parquet`),
 `encoding`, and the derived `profile` — that turns a **Contract** into a **Data Resource**.
-The **Release adapter** owns it: `format` is chosen, the rest derived (so the file
-description is correct by construction).
+`format` is chosen; the rest is derived from it.
 
 **Data Package**:
 A bundle of **Data Resources** plus package-level metadata, distributed as a single zip
@@ -300,34 +294,31 @@ archive. The realized output of the **Release adapter**: a Frictionless package 
 plus its data files, written to disk as a zip.
 
 **Release adapter**:
-The translation from CROSS **Contracts** to a Frictionless **Data Package**, parameterised
-by how each resource's data is obtained. It fetches through the **Reader**, overlays the
-**Release spec**, and emits Frictionless descriptors directly — there is no parallel CROSS
-descriptor hierarchy. Resource descriptive metadata **overrides** the contract's defaults
-field-by-field; package metadata is **authored** wholesale (a package has no contract to
-default from).
+The translation from CROSS **Contracts** to a Frictionless **Data Package**: it fetches
+each resource's data through the **Reader**, as the **Release spec** says, and emits
+Frictionless descriptors. Resource descriptive metadata **overrides** the contract's
+defaults field-by-field; package metadata is **authored** wholesale (a package has no
+contract to default from).
 _Avoid_: export, dump, builder (when meaning the whole adapter)
 
 **Release spec**:
 The **Build spec** for a release — a **CrossDataPackageReleaseSpec** (authored package metadata) plus a
 list of **CrossDataResourceReleaseSpec** (per-resource metadata overrides, the chosen `format`, and the
-**fetch** instructions). Names the resources to pull and how; the **Release adapter**
+**fetch** instructions: which **Variable**, filtered and aggregated how). Names the
+resources to pull and how; the **Release adapter**
 consumes it. Declarative like the **Submission contract**: it lives with the **Contracts**
 and can be parsed and validated without the platform.
 _Avoid_: release specification, descriptor (the spec is the recipe, not the output)
 
 **Frictionless descriptor** (the permissive mirror):
 A faithful, permissive model of the *upstream* Frictionless `Data Resource` / `Data
-Package` — accepts unknown keys, imposes no CROSS rules. This *is* the **Release adapter**'s
-output type (so the release is Frictionless-compliant by construction) and also serves
-interop / round-tripping of arbitrary descriptors. The CROSS restriction lives upstream in
-the **Contract** and in the adapter's file-binding guard, not in a separate strict
-descriptor class.
+Package` — accepts unknown keys, imposes no CROSS rules. It is what the **Release
+adapter** emits, and also serves round-tripping of arbitrary descriptors.
 
 ### Transformations and build specs
 
 **Transformation**:
-A named, parameterised operation applied to a **Variable**'s tabular data — e.g.
+A named, parameterised operation applied to tabular data — e.g.
 renaming or dropping columns, or remapping values — declared rather than coded, and
 applied in declared order. Schema-agnostic: it knows DataFrames, not **Contracts**,
 **Schema**, or **Dimensions**.
@@ -335,9 +326,9 @@ _Avoid_: spec, block (for a single transformation — those name a **Build spec*
 
 **Build spec**:
 A declarative description (YAML) of an artifact to assemble from platform data — which
-**Variable**(s) to load and the ordered **Transformations** to apply to each. Concrete
-forms (the **Release spec** for a data package, a plot spec, …) each admit their own
-permitted set of **Transformations**. Distinct from a **Data specification**, which is the
+**Variables** to load and how to shape each. Concrete forms (the **Release spec** for a
+data package, a plot spec, …) each admit their own set of shaping operations. Distinct
+from a **Data specification**, which is the
 file-binding part of a single **Data Resource**, not a build recipe.
 _Avoid_: spec (unqualified — ambiguous with **Data specification**)
 
@@ -382,8 +373,7 @@ _Avoid_: output, destination, extractor (say **Submission handler** for the exec
 The bundle column whose value selects a **Target**, conventionally `variable`, required
 and string-typed. When a **Target** omits its `filters`, they default to a single filter
 on this column. Its permitted values are *not* derivable from the targets — a target may
-constrain other columns entirely and never mention this one — so no `enum` is derived and
-an authored one is an ordinary field constraint. Whether every row actually reaches a
+constrain other columns entirely and never mention this one. Whether every row reaches a
 target is answered against data instead; see **Unclaimed rows**.
 _Avoid_: discriminator (reserved for the `type` / `table_type` tags of the pydantic
 unions), variable column
@@ -392,37 +382,28 @@ unions), variable column
 The rows of a submitted bundle that no **Target**'s filters match, and which extraction
 would therefore silently drop. A property of the **bundle**, not of any one **Target** —
 so it is asked for on its own and is no part of the target step of a **Submission
-validation**. The **Submission handler** reports them on their own, and its full
-**Submission validation** treats them as an error that stops the run. Filters
-are matched against the column's string form, which can only under-match, so a filter
-that fails to match surfaces here rather than passing unnoticed. Rows claimed by *more*
-than one target are legal and a separate question; they have no term yet.
+validation**; a **Submission validation** treats them as an error. Rows claimed by
+*more* than one target are legal and a separate question; they have no term yet.
 _Avoid_: leftover, unpacked, orphan rows, unrouted, uncovered
 
 **Submission handler**:
 The executor that applies a **Submission contract**'s **Extraction instructions** to a
-delivered bundle. For one target, it selects the rows the target claims, applies its
+delivered bundle: for each **Target**, it selects the rows the target claims, applies its
 **Transformation profile** and then its own **Transformations**, and checks the result
-against the **Contract** it names. It answers for one target or for every target, and
-across targets it collects every failure rather than stopping at the first — the same
-posture the row-level checks take within one dataset. It reports **Unclaimed rows**. It
-also runs the full **Submission validation** and owns its policy: a bundle that fails its
-own **Schema**, and **Unclaimed rows**, each stop the run before the next step. It
-obtains a target's **Contract** from the caller, either handed over directly or through a
-**Contract resolver**, and never reaches for one itself, so it runs offline.
+against the **Contract** it names, collecting every target's failures rather than
+stopping at the first. It reports **Unclaimed rows** and runs the **Submission
+validation**. It runs offline: target **Contracts** come from the caller, directly or
+through a **Contract resolver**.
 _Avoid_: extractor, processor, pipeline
 
 **Submission validation**:
-The two-step check of a delivered bundle: first the bundle as a whole against the
-**Submission contract**'s own **Schema**, then each extracted **Target** against the
-**Contract** it names. The first step is an ordinary **Data validation** of the
-**Submission contract** against the bundle, so it needs nothing new — the contract
-already answers it, and answers it without reaching the platform, since a bundle schema
-declares no keys to look up; the second is the **Submission handler**'s. Between them,
-the bundle's **Unclaimed rows** are checked. The **Submission handler** runs all three
-and stops at the first that fails. By default it does not compare the targets' primary
-keys with the **Existing values**, because a submission replaces the rows stored under
-its `replace_key`; keys duplicated or missing within the data are caught either way.
+The check of a delivered bundle, in three steps that stop at the first failure: the
+bundle as a whole against the **Submission contract**'s own **Schema**, then its
+**Unclaimed rows**, then each extracted **Target** against the **Contract** it names. The
+first step is an ordinary **Data validation** and needs nothing from the platform, since
+a bundle schema declares no keys. By default the targets' primary keys are not compared
+with the **Existing values**, because a submission replaces the rows stored under its
+`replace_key`; keys duplicated or missing within the data are caught either way.
 _Avoid_: bundle validation for the whole (it names only the first step — which is the
 right name for that step alone), submission check
 
@@ -445,20 +426,17 @@ right name for that step alone), submission check
   **"other" entry** per level — together these give the **Sum invariant**.
 - The **CROSS platform** stores **Contracts** and data and runs the lifecycle
   (**Draft → Active ⇄ Suspended → Retired**).
-- The **Reader** reads **Variables** from the platform; the **Client** is the write
-  path. **Data providers** write, **Data consumers** read.
 - The **Reader** and the **Submitter** are the two role-facing layers over one
-  **Client** — **Data consumer** and **Data provider** respectively.
+  **Client**: the **Reader** reads **Variables** for a **Data consumer**, the
+  **Submitter** submits bundles for a **Data provider**.
 - A **Data Resource** is a **Contract** + a **Data specification**; a **Data Package**
   bundles many **Data Resources** for distribution.
-- The **Release adapter** consumes a **Release spec** (a **CrossDataPackageReleaseSpec** + many
-  **CrossDataResourceReleaseSpec**) and a **Reader**, fetches each **Variable**'s data and **Contract**
-  through a **ContractResource**, and emits a Frictionless **Data Package** (zip) — overriding
-  contract metadata per resource and authoring package metadata wholesale.
-- A **Build spec** names one or more **Variables** and an ordered list of
-  **Transformations** per variable; each kind of **Build spec** permits its own subset of
-  **Transformations**. A **Transformation** touches tabular data only — never
-  **Contracts**, **Schema**, or **Dimensions**.
+- The **Release adapter** consumes a **Release spec** and a **Reader**, fetches each
+  resource's **Variable** through the **Reader**, and emits a Frictionless **Data
+  Package** (zip).
+- A **Build spec** names one or more **Variables** and how each is shaped. A
+  **Transformation** touches tabular data only — never **Contracts**, **Schema**, or
+  **Dimensions**.
 - A **Contract** is checked three ways: **Well-formedness** when it is loaded,
   **Reference validation** against the **Contracts** it names, and **Data validation**
   against actual rows. Only the first needs nothing from outside the contract.
@@ -480,10 +458,7 @@ right name for that step alone), submission check
   constraints run either way, needing nothing from outside the data.
 - A **Submission contract** is a **Contract** whose **Schema** describes a delivered
   bundle, plus **Extraction instructions**. Its **Contract type** is **Submission**,
-  which maps to the **General** **Table type** — the first contract type not backed by a
-  table type of its own name. Because nothing is stored under a bundle's name, its
-  **Schema** must declare neither a primary key nor foreign keys; field constraints
-  still apply.
+  which maps to the **General** **Table type**.
 - **Extraction instructions** hold a **Routing column**, zero or more **Transformation
   profiles**, and one **Target** per extracted dataset. Each **Target** names the
   **Contract** its output is validated against and never resolves it; one contract is fed
@@ -497,10 +472,10 @@ right name for that step alone), submission check
   bundle, and answers per **Target**. **Unclaimed rows** are a property of the pairing —
   the bundle against the instructions — not of either alone, which is why the handler
   rather than the contract reports them.
-- A **Submission validation** is two **Data validations** at different grains: the bundle
-  against the **Submission contract**, then each **Target**'s extracted rows against the
-  **Contract** that target names. The handler runs the second grain itself and asks the
-  **Submission contract** for the first.
+- A **Submission validation** is two **Data validations** at different grains — the
+  bundle against the **Submission contract**, then each **Target**'s extracted rows
+  against the **Contract** that target names — with the **Unclaimed rows** checked in
+  between.
 
 ## Example dialogue
 
@@ -519,43 +494,8 @@ right name for that step alone), submission check
   (via `label_map`), not **titles**. In our language a **title** belongs to a
   **Contract**, a **label** to a **Dimension member** — the parameter crosses that line.
   Conceptually it is "use_labels"; renaming is a separate code decision.
-- **"Variable" was overloaded.** Resolved: **Variable** = the dataset concept,
-  **ValueVariable** = the contract type that declares it, and the reader's runtime
-  object is just the in-memory handle to a Variable — not a third meaning.
-- **"Dimension" — umbrella vs. strict.** Resolved: "Dimension" unqualified means the
-  strict hierarchical form; **FlexibleDimension** is the flat sibling. Both share a
-  common base, but the default meaning is the hierarchical one.
-- **Dimension schema on release egress — resolved.** The **Release adapter** fetches every
-  **Contract** through the **Reader**, i.e. through the trusted-source path
-  (`from_server`), which strips and regenerates a **Dimension**'s rigid schema from its
-  template. The adapter embeds *that* trusted schema directly, so the old `from_contract`
-  round-trip — which fed a materialized dimension schema back through the constructor and
-  tripped the rigidity guard — never happens on this path. The rigidity guard remains a
-  **feature** on ingest; do not loosen it.
-- **`ContractResource` vs `CrossDataResource` — resolved.** One word apart, two layers:
-  **`ContractResource`** is the **Reader**/**Client** per-contract fetch handle (wraps a
-  **Contract**, exposes `get_data()`) and is untouched by release work; `CrossDataResource`
-  was the bespoke release descriptor and is **retired** (the **Release adapter** emits a
-  **Frictionless descriptor** instead). When someone says "the release resource", they mean
-  the Frictionless resource descriptor, never the fetch handle.
 - **The three validations have no distinct names in code.** **Well-formedness** is
   `validate_structural_integrity` on the schema, **Reference validation** is
   `validate_references` on the contract, and **Data validation** appears as
-  `validate_data` / `validate_dataframe` at three layers. The language distinguishes
-  them; the code does not yet. Renaming is a separate decision — use the terms in prose
-  regardless.
-- **"reference" is load-bearing twice.** A foreign key *is* a reference, so both
-  **Reference validation** (do the named contracts line up?) and the foreign-key check
-  inside **Data validation** (do these row values exist?) concern references. Resolved:
-  **Reference validation** is definition-only; anything concerning values is **Data
-  validation**, and its inputs are **Existing values** — never "reference values".
-- **"spec" was overloaded.** Resolved: a single **Transformation** is *not* "a spec"; the
-  declarative manifest that lists variables and transformations is a **Build spec**
-  (data-package spec, plot spec). Unqualified "spec" is banned because it also collides
-  with **Data specification** (the file-binding part of a **Data Resource**).
-- **"registry" for transformation dispatch — not the read layer.** When transformations were
-  proposed, "registry" was meant only in the dict/dispatch-pattern sense, not the read
-  layer (then `CrossRegistry`, now the **Reader**, `CrossReader`). Resolved: there is no transformation
-  "registry"; each **Build spec** holds a discriminated union of **Transformation** models
-  that dispatch on a `type` tag (the same discriminator key as the `fields/` and `schema/`
-  unions).
+  `validate_data` / `validate_dataframe` at three layers. Use the terms in prose
+  regardless; renaming is a separate decision.

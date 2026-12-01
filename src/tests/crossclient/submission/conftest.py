@@ -1,4 +1,5 @@
 from crosscontract.contracts.submission import SubmissionContract
+from crosscontract.crossclient.services.submission.schemas import Submission
 
 
 def metadata_response(
@@ -42,3 +43,15 @@ def submission_response(state: str = "received") -> dict:
         "state": state,
         "created_at": "2026-10-16T12:00:00Z",
     }
+
+
+def submission_in(state: str) -> Submission:
+    """Build a `Submission` in the given state.
+
+    Args:
+        state (str): The state of the Submission.
+
+    Returns:
+        Submission: The Submission, otherwise as `submission_response` builds it.
+    """
+    return Submission.model_validate(submission_response(state))

@@ -15,7 +15,32 @@ from .variables import (
 
 
 class CrossReader:
-    """A reader to access data on the CROSS data platform."""
+    """The data consumer's entry point to the CROSS platform.
+
+    Loads the data of a contract by its name, on first access as an attribute
+    or an item. Loading a data variable also loads the dimensions its foreign
+    keys reference and attaches them to it, so its data can be filtered,
+    aggregated and labelled along them with `get_data`.
+
+    Examples:
+        ```python
+        from crosscontract import CrossReader
+
+        reader = CrossReader(username="me@example.org", password="...")
+
+        reader.contract_overview  # DataFrame of every contract
+
+        gdp = reader.gdp  # or reader["gdp"]; a CrossDataVariable
+        df = gdp.get_data(aggregation={"sector": 1}, use_titles=True)
+
+        try:
+            reader["no_such_contract"]
+        except KeyError as error:
+            # Raised for any variable that cannot be loaded; the cause,
+            # e.g. a ResourceNotFoundError, is chained.
+            print(error.__cause__)
+        ```
+    """
 
     def __init__(
         self,
@@ -23,15 +48,21 @@ class CrossReader:
         password: str | None = None,
         client: CrossClient | None = None,
     ):
-        """Initialize the CrossReader with either a CrossClient instance or
-        username/password.
+        """Initialize the reader from either a client or username/password.
 
         Args:
-            username (str | None): The username or email to connect to CROSS platform.
-            password (str | None): The password to connect to CROSS platform.
-            client (CrossClient | None): An optional CrossClient instance. If provided,
-                it will be used directly. If not, a new client will be created using
-                the provided username and password.
+            username (str | None, optional): The username or email to connect to
+                the CROSS platform. Ignored when `client` is given. Defaults to
+                `None`.
+            password (str | None, optional): The password to connect to the CROSS
+                platform. Ignored when `client` is given. Defaults to `None`.
+            client (CrossClient | None, optional): An existing client. When given
+                it is used as-is, otherwise a new one is built from `username`
+                and `password`. Defaults to `None`.
+
+        Raises:
+            ValueError: If no `client` is given and `username` or `password` is
+                missing.
         """
         if client is None:
             if username is None or password is None:
@@ -45,7 +76,18 @@ class CrossReader:
         self._variables: dict[str, CrossDataVariable | CrossBaseDimension] = {}
 
     def __getattr__(self, name: str) -> CrossDataVariable | CrossBaseDimension:
-        """Magic method to allow dot notation access with lazy loading."""
+        """Get a variable as an attribute, loading it on first access.
+
+        Args:
+            name (str): The name of the contract.
+
+        Returns:
+            CrossDataVariable | CrossBaseDimension: The variable.
+
+        Raises:
+            AttributeError: If `name` starts with an underscore, or the variable
+                cannot be loaded.
+        """
         # 1. Prevent IDEs and Python internals from triggering API calls!
         if name.startswith("_"):
             raise AttributeError(
@@ -61,16 +103,25 @@ class CrossReader:
             raise AttributeError(str(e)) from e
 
     def __getitem__(self, name: str) -> CrossDataVariable | CrossBaseDimension:
-        """
-        Magic method to allow dictionary-style access.
-        Usage: reader["my_variable_name"]
+        """Get a variable as an item, loading it on first access.
+
+        Args:
+            name (str): The name of the contract.
+
+        Returns:
+            CrossDataVariable | CrossBaseDimension: The variable.
+
+        Raises:
+            KeyError: If the variable cannot be loaded.
         """
         return self.get_variable(name)
 
     def __dir__(self) -> list[str]:
-        """
-        Overrides the built-in dir() function to include your dynamic variables
-        in IDE autocomplete menus (like Jupyter tab-completion).
+        """List the attributes, including the variables loaded so far.
+
+        Returns:
+            list[str]: The attribute names, followed by the names of the loaded
+                variables.
         """
         return list(super().__dir__()) + list(self._variables.keys())
 
@@ -81,14 +132,17 @@ class CrossReader:
         """Fetch an overview of available contracts from the CROSS platform.
 
         Args:
-            contract_type: Optional filter restricting the result to one or
-                more contract types (e.g. ``"Dimension"`` or
-                ``["Dimension", "FlexibleDimension"]``). If ``None``, all
-                contracts are returned.
+            contract_type (ContractType | list[ContractType] | None, optional):
+                The contract type or types to restrict the result to, e.g.
+                `"Dimension"` or `["Dimension", "FlexibleDimension"]`. Defaults
+                to `None`, which returns every contract.
 
         Returns:
-            pd.DataFrame: DataFrame with ``name``, ``title``, ``description``,
-                and ``contract_type`` columns.
+            pd.DataFrame: One row per contract, with the columns `name`,
+                `title`, `description` and `contract_type`.
+
+        Raises:
+            CrossClientError: If the request to the platform fails.
         """
         df = self._client.contracts.overview()
         if contract_type is not None:
@@ -102,8 +156,14 @@ class CrossReader:
 
     @property
     def contract_overview(self) -> pd.DataFrame:
-        """Overview of all contracts on the CROSS platform as a pandas DataFrame.
-        Include columns: ``name``, ``title``, ``description``, and ``contract_type``.
+        """Overview of every contract on the CROSS platform.
+
+        Returns:
+            pd.DataFrame: One row per contract, with the columns `name`,
+                `title`, `description` and `contract_type`.
+
+        Raises:
+            CrossClientError: If the request to the platform fails.
         """
         return self.get_contract_overview()
 
@@ -115,22 +175,30 @@ class CrossReader:
     ) -> CrossDataVariable | CrossBaseDimension:
         """Add a variable to the reader by fetching it from the CROSS platform.
 
+        A data variable is returned as a `CrossDataVariable`, with the dimensions
+        its foreign keys reference loaded as well and attached to it. A
+        `Dimension` contract is returned as a `CrossDimension`, a
+        `FlexibleDimension` contract as a `CrossFlexibleDimension`.
+
         Args:
-            name (str): The name of the data contract. It is also used as name
-                attribute name under which the variable will be accessible in the
-                reader.
-            filters (dict[str, Any] | None): Additional filters to apply when
-                fetching data (optional). **Deprecated:** see
-                `CrossDataVariable.__init__`. Will be removed in a future
-                release; filter at read time instead via `get_data(filters=...)`.
-                Ignored (with a warning) when `name` refers to a dimension
-                contract.
-            overwrite (bool): Whether to overwrite an existing variable with the
-                same name.
-                Defaults to False.
+            name (str): The name of the contract. The variable is accessible in
+                the reader under the same name.
+            filters (dict[str, Any] | None, optional): **Deprecated**, and to be
+                removed in a future release: filter at read time with
+                `get_data(filters=...)` instead. Filters applied when fetching
+                the data; ignored with a `FutureWarning` for a dimension
+                contract. Defaults to `None`.
+            overwrite (bool, optional): Whether to replace a data variable
+                already loaded under `name`. Defaults to `False`.
 
         Returns:
-            CrossDataVariable | CrossBaseDimension: The loaded variable instance.
+            CrossDataVariable | CrossBaseDimension: The loaded variable.
+
+        Raises:
+            ValueError: If a variable is already loaded under `name` and it is
+                a dimension or `overwrite` is `False`.
+            CrossClientError: If fetching a contract fails, e.g.
+                `ResourceNotFoundError` if no contract is stored under `name`.
         """
         if name in self._variables:
             if isinstance(self._variables[name], CrossBaseDimension):
@@ -186,7 +254,18 @@ class CrossReader:
         return var
 
     def get_variable(self, name: str) -> CrossDataVariable | CrossBaseDimension:
-        """Explicit getter method for retrieving a variable (with lazy loading)."""
+        """Get a variable, loading it from the CROSS platform on first access.
+
+        Args:
+            name (str): The name of the contract.
+
+        Returns:
+            CrossDataVariable | CrossBaseDimension: The variable.
+
+        Raises:
+            KeyError: If the variable cannot be loaded. The error that prevented
+                it, e.g. a `ResourceNotFoundError`, is chained as its cause.
+        """
         if name not in self._variables:
             try:
                 # Auto-load the variable

@@ -6,6 +6,7 @@ from .client_exceptions import (
     RequestValidationError,
     ResourceNotFoundError,
     ServerError,
+    SubmissionTimeoutError,
     UnprocessableEntityError,
     ValidationError,
 )
@@ -23,6 +24,7 @@ __all__ = [
     "ResourceNotFoundError",
     "SchemaValidationError",
     "ServerError",
+    "SubmissionTimeoutError",
     "TargetValidationError",
     "UnclaimedRowsError",
     "UnprocessableEntityError",

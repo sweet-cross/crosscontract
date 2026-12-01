@@ -12,22 +12,42 @@ from .dimension import CrossDimension
 
 
 class CrossDataVariable(CrossBaseVariable):
-    """A variable obtained from the CROSS data platform"""
+    """The data of a `General` or `ValueVariable` contract, loaded by a `CrossReader`.
+
+    The dimensions the contract's foreign keys reference are attached to it,
+    keyed by the referencing column, so `get_data` can filter, aggregate and
+    label the data along them.
+
+    Examples:
+        ```python
+        gdp = reader.gdp  # a CrossDataVariable
+
+        gdp.dimensions  # {"sector": CrossDimension, ...}
+
+        df = gdp.get_data(
+            filters={"year": [2020, 2021]},
+            aggregation={"sector": 1},  # needs a hierarchical Dimension
+            use_titles=True,
+        )
+        ```
+    """
 
     def __init__(
         self,
         contract_resource: ContractResource,
         filters: dict[str, Any] | None = None,
     ):
-        """Initialized a data variable with the given contract resource and filters.
+        """Initialize the data variable from a fetched contract.
 
         Args:
-            contract_resource: The contract resource associated with this variable.
-            filters: Additional filters to apply when fetching data (optional).
-                **Deprecated:** applied server-side once, at fetch time, and then
-                cached — so it silently narrows every later `get_data()` call,
-                including aggregations. Will be removed in a future release; filter
-                at read time instead via `get_data(filters=...)`.
+            contract_resource (ContractResource): The contract as fetched from
+                the CROSS platform.
+            filters (dict[str, Any] | None, optional): **Deprecated**, and to be
+                removed in a future release: filter at read time with
+                `get_data(filters=...)` instead. Filters applied when the data
+                is fetched; they narrow every later `get_data` call, including
+                its aggregations. Passing them emits a `FutureWarning`.
+                Defaults to `None`.
         """
         if filters is not None:
             warnings.warn(
@@ -53,43 +73,60 @@ class CrossDataVariable(CrossBaseVariable):
         contract_name: str,
         filters: dict[str, Any] | None = None,
     ) -> Self:
-        """Build from a contract fetched via the client.
+        """Build the data variable from a contract fetched through a client.
+
+        No dimensions are attached; add them with `add_dimension`, or load the
+        variable through a `CrossReader`, which attaches them.
 
         Args:
-            client: An instance of CrossClient to fetch contract details.
-            contract_name: The name of the contract to fetch.
-            filters: Additional filters to apply when fetching data (optional).
-                **Deprecated:** see `CrossDataVariable.__init__`. Will be removed
-                in a future release; filter at read time instead via
-                `get_data(filters=...)`.
+            client (CrossClient): The client to fetch the contract with.
+            contract_name (str): The name of the contract.
+            filters (dict[str, Any] | None, optional): **Deprecated**, as in
+                `__init__`. Defaults to `None`.
+
+        Returns:
+            Self: The data variable.
+
+        Raises:
+            CrossClientError: If fetching the contract fails, e.g.
+                `ResourceNotFoundError` if no contract is stored under
+                `contract_name`.
         """
         cr = client.contracts.get(contract_name)
         return cls(contract_resource=cr, filters=filters)
 
     def __repr__(self) -> str:
+        """Describe the variable by its name and fetch filters.
+
+        Returns:
+            str: `CrossDataVariable(name=..., filters=...)`.
+        """
         return f"CrossDataVariable(name={self.name}, filters={self._filters})"
 
     @property
     def dimensions(self) -> dict[str, CrossBaseDimension]:
-        """Get the dimensions associated with this variable. The keys of the returned
-        dictionary are the names of the columns in this variable that refer to
-        dimensions (i.e. the foreign key column names), and the values are the
-        corresponding dimension wrappers (``CrossDimension`` or
-        ``CrossFlexibleDimension``).
+        """The dimensions attached to the variable.
 
         Returns:
-            dict[str, CrossBaseDimension]: A dictionary mapping foreign key column
-                names to dimension variables.
+            dict[str, CrossBaseDimension]: A copy of the mapping from each
+                column referencing a dimension to that dimension, a
+                `CrossDimension` or a `CrossFlexibleDimension`.
         """
         return self._dimensions.copy()
 
     def add_dimension(self, item: CrossBaseDimension):
-        """Add a dimension variable to this variable, keyed by the referring
-        foreign key column name(s).
+        """Attach a dimension, keyed by each column whose foreign key references it.
+
+        Attaching a dimension that is already attached does nothing.
 
         Args:
-            item (CrossBaseDimension): The dimension variable to add. Either a
-                hierarchical `CrossDimension` or a `CrossFlexibleDimension`.
+            item (CrossBaseDimension): The dimension to attach, a
+                `CrossDimension` or a `CrossFlexibleDimension`.
+
+        Raises:
+            ValueError: If no foreign key of the variable references the
+                dimension, a foreign key referencing it spans several columns,
+                or a referencing column already has another dimension attached.
         """
         if item in self._dimensions.values():
             return
@@ -121,12 +158,13 @@ class CrossDataVariable(CrossBaseVariable):
             self._dimensions[ref_column] = item
 
     def _fetch_data(self) -> pd.DataFrame:
-        """Fetch the data for this variable from the CROSS platform. The data
-        is filtered according to the filters specified when the variable was
-        created.
+        """Fetch the data of the variable, narrowed by its fetch filters.
 
         Returns:
-            pd.DataFrame: A DataFrame containing the results for the specified contract.
+            pd.DataFrame: The data of the contract.
+
+        Raises:
+            CrossClientError: If the request to the platform fails.
         """
         filters = self._filters
         df = self.contract_resource.get_data(filters=filters)
@@ -134,20 +172,18 @@ class CrossDataVariable(CrossBaseVariable):
 
     @staticmethod
     def _get_filter_mask(df: pd.DataFrame, **filters: list[Any] | None) -> pd.Series:
-        """Construct a boolean mask for filtering the DataFrame based on the
-        provided filters.
+        """Mark the rows whose columns hold one of the allowed values.
 
         Args:
-            df (pd.DataFrame): The DataFrame to filter.
-            **filters (list[Any] | None): Keyword arguments with column name as the
-                argument name and a list of allowed values for that column as the value.
-                For example, `year=[2020, 2021]` will filter the DataFrame to include
-                only rows where the 'year' column has values 2020 or 2021. If a filter
-                value is None, it will be ignored (i.e., no filtering will be applied
-                for that column).
+            df (pd.DataFrame): The data to filter.
+            **filters (list[Any] | None): The allowed values per column, e.g.
+                `year=[2020, 2021]`. A column given `None` is not filtered.
 
         Returns:
-            pd.Series: A boolean Series that can be used to filter the DataFrame.
+            pd.Series: `True` for every row that passes all filters.
+
+        Raises:
+            KeyError: If a filter names a column `df` does not have.
         """
         # check that all filter keys are valid columns in the dataframe
         invalid = set(filters) - set(df.columns)
@@ -164,15 +200,20 @@ class CrossDataVariable(CrossBaseVariable):
         return mask
 
     def _relabel_column_with_title(self, df: pd.DataFrame, column: str) -> pd.DataFrame:
-        """Replace the ids in the specified column with the corresponding titles
-        from the dimension.
+        """Replace the IDs in a column with the labels of its dimension.
+
+        IDs without a label, and a column without an attached dimension, stay
+        as they are.
 
         Args:
-            df: The DataFrame containing the column to relabel.
-            column: The name of the column to relabel.
+            df (pd.DataFrame): The data holding the column.
+            column (str): The name of the column to relabel.
 
         Returns:
-            A DataFrame with the specified column relabeled with titles.
+            pd.DataFrame: The data with the column relabelled.
+
+        Raises:
+            CrossClientError: If fetching the dimension's data fails.
         """
         dimension = self.dimensions.get(column)
         if dimension is None:
@@ -190,22 +231,23 @@ class CrossDataVariable(CrossBaseVariable):
         value_col: str = "value",
         agg_func: str = "sum",
     ) -> pd.DataFrame:
-        """Aggregate data using a dimension value mapping.
+        """Remap a column's values, then combine the rows that now coincide.
 
-        This helper is used by the public `get_data` method to aggregate rows after
-        remapping values in ``dimension_col`` according to ``dimension_map``. The
-        mapping can represent arbitrary groupings (for example, hierarchy levels,
-        explicit ID lists, or custom value-to-group mappings).
+        Rows are grouped by every column except `value_col`, whose values are
+        combined with `agg_func`.
 
         Args:
-            df (pd.DataFrame): The DataFrame containing the data to aggregate.
-            dimension_col (str): The name of the dimension column whose values will
-                be remapped before grouping.
-            dimension_map (dict[Any, Any]): Mapping from original dimension values
-                to target aggregation values. Values not present in the mapping
-                are left unchanged.
-            value_col: The name of the column containing the values to aggregate.
-            agg_func: The aggregation function to use (e.g., "sum", "mean").
+            df (pd.DataFrame): The data to aggregate.
+            dimension_col (str): The column whose values are remapped.
+            dimension_map (dict[Any, Any]): The mapping from original to target
+                values. Values not in the mapping stay as they are.
+            value_col (str, optional): The column holding the values to
+                combine. Defaults to `"value"`.
+            agg_func (str, optional): The pandas aggregation function, e.g.
+                `"sum"` or `"mean"`. Defaults to `"sum"`.
+
+        Returns:
+            pd.DataFrame: The aggregated data.
         """
         agg_cols = [c for c in df.columns if c != value_col]
         df_out: pd.DataFrame = (
@@ -222,15 +264,20 @@ class CrossDataVariable(CrossBaseVariable):
         return df_out
 
     def _get_level_mapping(self, col: str, level: int) -> dict[Any, Any]:
-        """Get the mapping for aggregating a dimension column to a specified level.
+        """Map every member of a column's dimension to its ancestor at a level.
 
         Args:
-            col (str): The name of the dimension column to aggregate.
-            level (int): The hierarchy level to aggregate to.
+            col (str): The column referencing the dimension.
+            level (int): The level to roll up to.
 
         Returns:
-            dict[Any, Any]: A dictionary mapping original dimension IDs to their
-            aggregated IDs at the specified level.
+            dict[Any, Any]: The mapping from each member's ID to its ancestor's
+                ID; empty for a level at or beyond the deepest one.
+
+        Raises:
+            KeyError: If no dimension is attached to `col`.
+            TypeError: If the dimension attached to `col` has no hierarchy.
+            CrossClientError: If fetching the dimension's data fails.
         """
         dim = self.dimensions.get(col)
 
@@ -253,19 +300,22 @@ class CrossDataVariable(CrossBaseVariable):
         return dim_map
 
     def _get_ids_mapping(self, col: str, target_ids: list[Any]) -> dict[Any, Any]:
-        """Get the mapping for aggregating a dimension column to a specified set of
-        target IDs.
+        """Map every member of a column's dimension to its nearest target member.
 
         Args:
-            col (str): The name of the dimension column to aggregate.
-            target_ids (list[Any]): A list of dimension IDs to aggregate to. Each
-            original ID will
-            be mapped to the nearest ancestor in this list. IDs already in the list
-            map to themselves. IDs with no ancestor in the list are left unmapped.
+            col (str): The column referencing the dimension.
+            target_ids (list[Any]): The IDs of the target members. A target maps
+                to itself; a member with no ancestor among the targets is left
+                out of the mapping.
 
         Returns:
-            dict[Any, Any]: A dictionary mapping original dimension IDs to their
-            aggregated IDs.
+            dict[Any, Any]: The mapping from each member's ID to the ID of its
+                nearest target.
+
+        Raises:
+            KeyError: If no dimension is attached to `col`.
+            TypeError: If the dimension attached to `col` has no hierarchy.
+            CrossClientError: If fetching the dimension's data fails.
         """
         if col not in self.dimensions:  # pragma: no cover
             # defensive: already checked in _get_aggregation_mapping
@@ -287,68 +337,24 @@ class CrossDataVariable(CrossBaseVariable):
         self,
         aggregation_spec: dict[str, int | list[Any] | dict[Any, Any]],
     ) -> dict[str, dict[Any, Any]]:
-        """Build aggregation mappings from a user-facing aggregation specification.
-
-        Translates the per-column aggregation specifications into concrete
-        dictionaries that map original dimension values to their aggregated
-        counterparts.  The returned mappings are consumed by ``_aggregate``.
-
-        Each column in *aggregation_spec* accepts one of four forms:
-
-        ``int`` - Aggregate to a hierarchy level.
-            Every node is mapped to its ancestor at the given level via
-            the dimension's precomputed ancestor maps.
-
-            Example::
-
-                {"region": 1}
-
-        ``list[Any]`` - Aggregate to a target set of IDs.
-            Every node is mapped to its nearest ancestor that appears in
-            the provided list.  Nodes already in the list map to
-            themselves.  Nodes with no ancestor in the set are left
-            unmapped (kept as-is by ``_aggregate`` via ``fillna``).
-
-            Example::
-
-                {"region": ["cat_a", "cat_b"]}
-
-        ``dict`` **with spec keys** (``"level"``, ``"keep"``) -
-            Level-based aggregation with exceptions.
-
-            * ``"level"`` (``int``, required): the hierarchy level to
-            aggregate to.
-            * ``"keep"`` (``list[Any]``, optional): IDs that are exempt
-            from the level-based roll-up and map to themselves.
-
-            Example::
-
-                {"region": {"level": 0, "keep": ["cat_a"]}}
-
-        ``dict`` **without spec keys** - Raw mapping passthrough.
-            The dictionary is used as-is.  Unmapped IDs are kept
-            unchanged by ``_aggregate`` (via ``fillna``).
-
-            Example::
-
-                {"region": {"leaf_1": "group_x", "leaf_2": "group_x"}}
+        """Turn an aggregation specification into one ID mapping per column.
 
         Args:
-            aggregation_spec: Per-column aggregation specifications.  Keys
-                are column names that correspond to registered dimension
-                foreign keys (for level / ids modes).
-                Values are one of the four forms described above.
+            aggregation_spec (dict[str, int | list[Any] | dict[Any, Any]]): The
+                aggregation per column, in one of the four forms `get_data`
+                describes for `aggregation`.
 
         Returns:
-            A dictionary keyed by column name whose values are mappings
-            from original dimension values to aggregated dimension values.
+            dict[str, dict[Any, Any]]: The mapping from each column to a mapping
+                from original to target IDs.
 
         Raises:
-            TypeError: If a column specification is not ``int``, ``list``,
-                or ``dict``.
-            ValueError: If a spec-dict uses ``"keep"`` without ``"level"``.
-            KeyError: If level-based or id-based aggregation is requested
-                for a column that is not a registered dimension.
+            KeyError: If a column has no dimension attached.
+            TypeError: If a column's specification is not an `int`, `list` or
+                `dict`, or a level or ID aggregation is asked of a dimension
+                without a hierarchy.
+            ValueError: If a specification has `keep` without `level`.
+            CrossClientError: If fetching a dimension's data fails.
         """
         spec_keys = {"level", "keep"}
 
@@ -418,66 +424,66 @@ class CrossDataVariable(CrossBaseVariable):
         value_col: str = "value",
         agg_func: str = "sum",
     ) -> pd.DataFrame:
-        """Get the data for this variable, optionally filtered and aggregated.
+        """Get the data of the variable, optionally filtered, aggregated and labelled.
 
-        This is the main public interface for retrieving data. It applies
-        filtering, aggregation, title relabeling, and column selection in
-        that order. Can be overridden in subclasses to add additional
-        processing.
+        The arguments are applied in this order: `filters`, `aggregation`,
+        `use_titles`, `columns`.
 
         Args:
-            filters: Additional filters applied on top of any filters
-                specified at variable creation time (**deprecated**; see
-                `CrossDataVariable.__init__`). Keys are column names, values
-                are lists of allowed values for those columns.
-            columns: Columns to include in the returned DataFrame. If
-                ``None``, all columns are included. Applied last, after
-                all other transformations.
-            use_titles: If ``True``, replace IDs in dimension foreign key
-                columns with the corresponding human-readable labels from
-                the dimension's ``label_map``.
-            aggregation: Per-column aggregation specifications. Keys are
-                dimension foreign key column names. Values control how
-                that dimension is aggregated and accept four forms:
+            filters (dict[str, list[Any]] | None, optional): The allowed values
+                per column; only rows holding one of them in every named column
+                are kept. Defaults to `None`, which keeps every row.
+            columns (list[str] | None, optional): The columns to return, selected
+                last. Defaults to `None`, which returns every column.
+            use_titles (bool, optional): Whether to replace the IDs in every
+                column with an attached dimension by the dimension's labels.
+                Defaults to `False`.
+            aggregation (dict[str, int | list[Any] | dict[Any, Any]] | None, optional):
+                How to roll up each column with an attached
+                dimension, applied column by column in the order given. Rows
+                that end up identical apart from `value_col` are combined with
+                `agg_func`. Each column takes one of four forms:
 
-                ``int`` — Aggregate to a hierarchy level::
+                - an `int`: roll every member up to its ancestor at that level;
+                - a `list` of IDs: map every member to its nearest ancestor in
+                  the list;
+                - a `dict` with `level` and optionally `keep`: roll up to the
+                  level, except that members below a kept ID roll up to that
+                  ID;
+                - any other `dict`: map IDs as given, leaving unmapped IDs as
+                  they are.
 
-                    # roll up to level 1 (categories)
-                    var.get_data(aggregation={"region": 1})
-
-                ``list[Any]`` — Aggregate to a target set of IDs. Each
-                node maps to its nearest ancestor in the list::
-
-                    # aggregate to specific nodes
-                    var.get_data(aggregation={"region": ["cat_a", "cat_b"]})
-
-                ``dict`` with ``"level"`` and optional ``"keep"`` — Level-
-                based aggregation with exceptions. Nodes under a kept ID
-                aggregate to that ID instead of rolling up to the level
-                target::
-
-                    # roll up to total, but preserve cat_a breakdown
-                    var.get_data(
-                        aggregation={"region": {"level": 0, "keep": ["cat_a"]}}
-                    )
-
-                ``dict`` without spec keys — Raw mapping passthrough.
-                Keys are original IDs, values are target IDs. Unmapped
-                IDs are kept as-is::
-
-                    var.get_data(
-                        aggregation={"region": {"leaf_1": "x", "leaf_2": "x"}}
-                    )
-
-                Aggregations are applied sequentially in the order they
-                appear in the dictionary.
-            value_col: The column containing numeric values to aggregate.
-            agg_func: The aggregation function (e.g., ``"sum"``,
-                ``"mean"``).
+                The `int`, `list` and `level` forms need a hierarchical
+                `CrossDimension`. Defaults to `None`, which aggregates nothing.
+            value_col (str, optional): The column holding the values to
+                combine when aggregating. Defaults to `"value"`.
+            agg_func (str, optional): The pandas aggregation function, e.g.
+                `"sum"` or `"mean"`. Defaults to `"sum"`.
 
         Returns:
-            A DataFrame with the requested filters, aggregations, title
-            relabeling, and column selection applied.
+            pd.DataFrame: The data, a copy.
+
+        Raises:
+            KeyError: If a filter or a selected column names a column the data
+                does not have, or an aggregation names a column without an
+                attached dimension.
+            TypeError: If an aggregation is not an `int`, `list` or `dict`, or
+                asks for a level or IDs on a dimension without a hierarchy.
+            ValueError: If an aggregation has `keep` without `level`.
+            CrossClientError: If fetching the data of the variable or of a
+                dimension fails.
+
+        Examples:
+            ```python
+            # Roll "sector" up to level 1 and sum the values.
+            gdp.get_data(aggregation={"sector": 1})
+
+            # Roll up to the top, but keep the breakdown below "energy".
+            gdp.get_data(aggregation={"sector": {"level": 0, "keep": ["energy"]}})
+
+            # Group IDs by hand.
+            gdp.get_data(aggregation={"sector": {"coal": "fossil", "gas": "fossil"}})
+            ```
         """
         df = self.data  # is already copy
         if filters:

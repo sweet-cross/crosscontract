@@ -1,8 +1,10 @@
 import io
 import re
+from collections.abc import Iterator
 from unittest.mock import Mock, patch
 
 import pandas as pd
+import pyarrow as pa
 import pytest
 from pydantic import ValidationError as PydanticValidationError
 
@@ -165,6 +167,16 @@ class TestServiceDelegation:
 
         assert resource.submissions() == submissions
         service.list_submissions.assert_called_once_with("submission3")
+
+    def test_get_current_submissions(
+        self, service: Mock, resource: SubmissionContractResource
+    ) -> None:
+        """get_current_submissions() returns the service's frame for this contract."""
+        frame = pd.DataFrame({"uuid": ["a"], "target": ["gdp"], "rows": [3]})
+        service.get_current_submissions.return_value = frame
+
+        assert resource.get_current_submissions() is frame
+        service.get_current_submissions.assert_called_once_with("submission3")
 
 
 class TestValidateSubmission:
@@ -347,3 +359,137 @@ class TestSubmit:
 
         filename = self.uploaded(service)["filename"]
         assert re.fullmatch(r"submission3_\d{14}\.parquet", filename)
+
+
+class TestValidateSubmissionParquetCheck:
+    """Validation also fails for a bundle that cannot be written as parquet."""
+
+    @pytest.fixture
+    def handler(self) -> Iterator[Mock]:
+        """Replace the handler class so every schema check passes.
+
+        Yields:
+            Mock: The patched `SubmissionHandler` class.
+        """
+        with patch.object(
+            submission_resource, "SubmissionHandler", autospec=True
+        ) as handler:
+            yield handler
+
+    @pytest.fixture
+    def mixed_df(self) -> pd.DataFrame:
+        """A bundle whose `country` column mixes strings and integers.
+
+        Returns:
+            pd.DataFrame: Two rows.
+        """
+        return pd.DataFrame(
+            {
+                "variable": ["a", "a"],
+                "country": ["CH", 5],
+                "year": [2020, 2021],
+                "value": [1.0, 2.0],
+            }
+        )
+
+    def test_mixed_type_column_raises_arrow_error(
+        self,
+        resource: SubmissionContractResource,
+        handler: Mock,
+        mixed_df: pd.DataFrame,
+    ) -> None:
+        """A column mixing str and int fails validation with an Arrow error."""
+        with pytest.raises((pa.ArrowTypeError, pa.ArrowInvalid)):
+            resource.validate_submission(mixed_df)
+
+    def test_valid_bundle_returns_the_targets_unchanged(
+        self, resource: SubmissionContractResource, handler: Mock
+    ) -> None:
+        """A writable bundle still returns the handler's target dict."""
+        df = bundle(("a", "CH", 2020, 1.0))
+
+        result = resource.validate_submission(df)
+
+        assert result is handler.return_value.validate_submission.return_value
+
+
+class TestSubmitWait:
+    """`submit(wait=True)` hands the uploaded Submission to the service's wait."""
+
+    @pytest.fixture
+    def df(self) -> pd.DataFrame:
+        """A valid bundle.
+
+        Returns:
+            pd.DataFrame: One bundle row.
+        """
+        return bundle(("a", "CH", 2020, 1.0))
+
+    @pytest.fixture
+    def validate(self) -> Iterator[Mock]:
+        """Patch the resource's validation to pass.
+
+        Yields:
+            Mock: The patched `validate_submission`.
+        """
+        with patch.object(
+            SubmissionContractResource, "validate_submission", return_value={}
+        ) as validate:
+            yield validate
+
+    def test_without_wait_returns_the_upload_and_never_polls(
+        self,
+        resource: SubmissionContractResource,
+        service: Mock,
+        df: pd.DataFrame,
+        validate: Mock,
+    ) -> None:
+        """Without `wait`, the upload's result is returned; `on_poll` is not used."""
+        calls: list[Submission] = []
+
+        result = resource.submit(df, on_poll=calls.append)
+
+        assert result is service._upload_submission.return_value
+        service.wait_until_processed.assert_not_called()
+        assert calls == []
+
+    def test_wait_returns_what_wait_until_processed_returns(
+        self,
+        resource: SubmissionContractResource,
+        service: Mock,
+        df: pd.DataFrame,
+        validate: Mock,
+    ) -> None:
+        """With `wait=True`, the processed Submission is returned, not the upload's."""
+        result = resource.submit(df, wait=True)
+
+        assert result is service.wait_until_processed.return_value
+        assert result is not service._upload_submission.return_value
+
+    def test_waits_on_the_uploaded_submission_after_the_upload(
+        self,
+        resource: SubmissionContractResource,
+        service: Mock,
+        df: pd.DataFrame,
+        validate: Mock,
+    ) -> None:
+        """The upload is waited on afterwards, with `timeout` and `on_poll`."""
+        order: list[str] = []
+        service._upload_submission.side_effect = lambda *a, **k: (
+            order.append("upload") or "uploaded"
+        )
+        service.wait_until_processed.side_effect = lambda *a, **k: order.append("wait")
+
+        def on_poll(submission: Submission) -> None:
+            """Ignore the poll."""
+
+        resource.submit(df, wait=True, timeout=42.0, on_poll=on_poll)
+
+        waited = bound_arguments(
+            SubmissionContractService.wait_until_processed,
+            service.wait_until_processed.call_args,
+        )
+        assert order == ["upload", "wait"]
+        assert waited["submission"] == "uploaded"
+        assert waited["timeout"] == 42.0
+        assert waited["on_poll"] is on_poll

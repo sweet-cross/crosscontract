@@ -2,12 +2,17 @@ from .base_dimension import CrossBaseDimension
 
 
 class CrossFlexibleDimension(CrossBaseDimension):
-    """Flexible (non-hierarchical) dimension obtained from the CROSS data platform.
+    """A dimension without a hierarchy, loaded from a `FlexibleDimension` contract.
 
-    Backed by a ``FlexibleDimensionSchema`` contract: user-defined fields plus
-    mandatory ``label`` and ``description``. Inherits ``label_map`` from
-    ``CrossBaseDimension`` and intentionally exposes no hierarchy machinery.
+    Its members carry the fields the contract defines, always including `label`
+    and `description`. It cannot be used for level or ID aggregation in
+    `CrossDataVariable.get_data`.
     """
 
-    def __str__(self):
+    def __str__(self) -> str:
+        """Describe the dimension by its name.
+
+        Returns:
+            str: `FlexibleDimension(name=...)`.
+        """
         return f"FlexibleDimension(name={self.name})"

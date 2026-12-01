@@ -76,16 +76,22 @@ nav:
       - Contract Types: contracts/contract_types.md
       - Metadata: contracts/metadata.md
       - Schema: contracts/schema.md
-  - CrossReader:
-      - Overview: registry/index.md
-      - Tutorial: notebooks/registry_tutorial.ipynb
-      - Releasing data: release/index.md
-  - CrossClient:
-      - Overview: client/index.md
-      - Tutorial: notebooks/client_tutorial.ipynb
+  - Using the platform:
+      - Overview: platform/index.md
+      - CrossReader:
+          - Overview: registry/index.md
+          - Tutorial: notebooks/registry_tutorial.ipynb
+      - CrossSubmitter:
+          - Overview: submitter/index.md
+      - Releasing data:
+          - Overview: release/index.md
+      - CrossClient:
+          - Overview: client/index.md
+          - Tutorial: notebooks/client_tutorial.ipynb
   - API Reference:
       - CrossContract: reference/contracts.md
       - CrossReader: reference/registry.md
+      - CrossSubmitter: reference/submitter.md
       - CrossClient: reference/client.md
       - Release: reference/release.md
   - Contributing: contributing.md

@@ -2,11 +2,13 @@
 
 **CrossContract** is a robust Python package designed to bring strict data integrity and frictionless interaction to the CROSS ecosystem. It serves as the foundational layer for defining reliable data schemas and contracts.
 
-The package consists of two main components:
+The package consists of these main components:
 
 *   [**CrossContract**](contracts/index.md): The core library for defining high-integrity, validation-ready data contracts and schemas using Pydantic and Frictionless standards.
 *   [**CrossReader**](registry/index.md): A data reader to conveniently interact with the
 data stored in the CrossPlatform.
+*   [**CrossSubmitter**](submitter/index.md): The data provider's entry point to
+validate data bundles, submit them to the CrossPlatform and follow their processing.
 *   [**CrossClient**](client/index.md): A low-level API client to interact seamlessly with the CrossPlatform.
 
 

@@ -1,5 +1,128 @@
 # CHANGELOG
 
+## v0.42.0 (2026-11-30)
+
+### Features
+
+
+- **wait for, check and download Submissions from CrossSubmitter** ([`45c4de8`](https://github.com/sweet-cross/crosscontract/commit/45c4de8c39a4cb76bcd1e9d45a0566c5e27215f9))
+
+  ## Summary Lets a data provider check a file without uploading it, submit and wait for the processed result in one call, and fetch a Submission's report and file, all from `CrossSubmitter`, without knowing the platform's states or endpoints. Closes #161 (which replaces #146 and #147). Every new parameter is optional and off by default, so existing calls behave as before. One breaking change: `SubmissionContractService.get_submission_info` is renamed to `get_submission_report`, so the call has one name across the service and the submitter.
+
+  ## Changes
+  - **Breaking: `get_submission_info` → `get_submission_report`**
+  - `SubmissionContractService.get_submission_info(uuid)` is renamed to `get_submission_report(uuid)`, with no deprecated alias. Callers of `client.submissions.get_submission_info(uuid)` must switch to `client.submissions.get_submission_report(uuid)`.
+  - **Waiting for processing**
+  - `SubmissionContractService.wait_until_processed(submission, timeout=300.0, poll_interval=2.0, on_poll=None)` polls `get_submission_report` until the Submission is in a final state and returns it. Accepts a `Submission`, a `UUID` or a `str`. It sleeps `min(poll_interval, remaining)`, so it never overshoots the deadline.
+  - The final states are defined once as `FINAL_SUBMISSION_STATES` next to `SubmissionState`: `current`, `rejected`, `failed`, and `superseded` (for robustness; the server should not produce it mid-wait).
+  - `rejected` and `failed` are returned, not raised; acting on them is the caller's job. Only a timeout raises: the new `SubmissionTimeoutError` (a `TimeoutError`, not a `CrossClientError`, exported from `crosscontract.exceptions`) carries the `uuid` of the Submission waited on and its `last_state`, so a caller can keep waiting with `wait_until_processed(error.uuid)`.
+  - Each poll that finds the Submission still in progress logs one `DEBUG` line on the existing `crossclient` logger.
+  - `on_poll` is called with every polled Submission, the final one included.
+  - **Submit and wait in one call**
+  - `SubmissionContractResource.submit` gains `wait`, `timeout` and `on_poll`. With `wait=True` it uploads, then returns what `wait_until_processed` returns.
+  - `CrossSubmitter.submit` and `submit_file` gain `wait` and `timeout`. `CrossSubmitter.wait_until_processed` passes through to the service. Their docstrings say that after a timeout the upload has succeeded and how to keep waiting.
+  - **Optional progress output**
+  - `verbose=True` on `CrossSubmitter.submit`, `submit_file` and `wait_until_processed` prints the wait progress: one line per state, rewritten in place at every poll (`end="\r"`), with the time spent in that state, so a long stay in `received` stays visibly alive without flooding a notebook cell. The final line shows the total wait since the first poll.
+  - The printing lives only in the submitter, as an `on_poll` callback built by the private `_progress_printer`; `crossclient/` never prints. On a timeout the open line is ended before the error propagates.
+  - **Validation catches what the upload would reject**
+  - `SubmissionContractResource.validate_submission` now also writes the bundle as delivered to parquet once the schema checks pass. A column mixing text and numbers, typical in Excel, passes validation but cannot be written as parquet; it now raises `ArrowTypeError` or `ArrowInvalid` before anything is uploaded. `submit(validate=True)` and `CrossSubmitter.validate_submission` pick this up.
+  - **Check a file without uploading it**
+  - New `CrossSubmitter.validate_submission_file(name, path, <same flags as validate_submission>)`. The extension dispatch moves out of `submit_file` into the private `_read_bundle_file`, which both share.
+  - **Report and file**
+  - New pass-throughs `CrossSubmitter.get_submission_report(uuid) -> Submission` and `CrossSubmitter.get_submission_file(uuid) -> bytes` (the file as uploaded, not parsed), each to the service method of the same name.
+  - **Docs**
+  - `CrossSubmitter` gains a class-level example: checking a file, submitting with `wait=True, verbose=True`, resuming after a timeout, and handling a `rejected` Submission. Its class docstring now says that following a Submission takes the Submission or its uuid, not a contract name.
+  - Docstrings describe the new parameters, return values and errors; `submit` no longer tells the caller to poll by hand.
+  - The CLAUDE.md architecture section describes the new service, resource, exception and submitter API.
+
+  ## Testing
+  - New tests for each change, in `test_submission_service.py` (`TestWaitUntilProcessed`, with a fake clock and HTTP mocked through `respx`), `test_submission_resource.py` (`TestSubmitWait`, `TestValidateSubmissionParquetCheck`) and `test_submitter.py` (`TestWaitUntilProcessed`, `TestDefaults`, `TestSubmitWait`, `TestVerboseProgress`, `TestSubmitFileWait`, `TestValidateSubmissionFile`, `TestSubmissionReportAndFile`). `TestDefaults` checks that every entry point that waits uses the service's `timeout` default, and `CrossSubmitter.wait_until_processed` also its `poll_interval` default.
+  - `submission_in` now lives once in `tests/crossclient/submission/conftest.py`, and the new submitter tests share module-level `resource` and `get` fixtures.
+  - All checks pass on the final state: the full test suite, mypy and the pre-commit hooks (ruff, ruff-format).
+
+  ## Notes for reviewer
+  - **Breaking change:** the PR title carries `!` because of the `get_submission_info` → `get_submission_report` rename. The 0.41.0 rename of `get_submission` → `get_submission_info` was also a hard break without an alias.
+  - `dry_run` from #146 was dropped in favour of `validate_submission` / `validate_submission_file`: a dry run has no `Submission` to return, which would have forced `Submission | None` on `submit`.
+  - `verbose` uses `print`, against the package's "never `print`" rule. It is opt-in, off by default and confined to the user-facing submitter; lower layers expose the `on_poll` hook instead. The rule change is tracked centrally, outside this repository.
+  - `_progress_printer` is annotated `Generator[..., None, None]` rather than `Iterator[...]`: the typeshed stub for `@contextmanager` deprecates the `Iterator` form, and the three-argument `Generator` works on Python 3.11.
+  - `submit(validate=True)` writes the bundle to parquet twice: once in validation (then discarded) and once for the upload. Accepted for now.
+  - For an Excel file, the submission contract is fetched twice (once to read the workbook, once to validate or submit). This was already the case for `submit_file` and is left as is.
+  - Deferred: listing a contract's Submissions or its current Submissions on the submitter (`list_submissions`, `get_current_submissions`, `get_project_current_submissions`) until their naming is settled; `delete_submission` (planned `CrossManager`, #162); parsing a downloaded file into a DataFrame (#142).
+
+  <!-- described-head: 818eea7ede0500c7f6a823684d06c7756738b5b6 -->
+
+
+
+## v0.41.0 (2026-11-30)
+
+### Features
+
+
+- **cover the remaining submission endpoints and the processing outcome in SubmissionContractService** ([`0cb0d26`](https://github.com/sweet-cross/crosscontract/commit/0cb0d26d2a27c29585db24292ffb2099c6f5e32a))
+
+  ## Summary Submitters and project managers can now use every submission endpoint the CROSS platform offers from Python, without raw HTTP. They can read a Submission's processing outcome, download its original file, delete it, and see which Submissions a submission contract or a whole project currently holds. All of it lives on the transport layer, `crossclient.services.submission.SubmissionContractService`. Contract-scoped calls are also wrapped on `SubmissionContractResource`.
+
+  **Breaking:** `SubmissionContractService.get_submission` is renamed to `get_submission_info`, with no deprecated alias. The old name didn't say whether it returns the info or the file.
+
+  ## Changes
+  - **Processing outcome**
+    - `get_submission_info(uuid)` replaces `get_submission(uuid)`.
+  - `Submission` gains `processing_outcome: ProcessingOutcome | None`. It is filled only by `get_submission_info`; on Submissions from upload and list it stays `None`.
+  - New models in `schemas.py` mirror the server's schemas, structure only: `ProcessingOutcome`, `ProcessingError`, `FailureRow` and `CheckSummary`. `FailureRow` carries the fields of a `SchemaValidationError.to_list()` row plus
+      `target` and `count`.
+  - **Download and delete a Submission**
+    - `get_submission_file(uuid)` returns the original upload as bytes.
+  - `delete_submission(uuid, delete_current=False)` removes the record and both stored files. With `delete_current=True` it also deletes a `current` Submission, removing
+      its rows from every target.
+    - Both are keyed by uuid, so they live on the service only.
+  - **Current Submissions as long DataFrames:** one row per `current` Submission and target, with the replace-key values spread into columns under their plain field names.
+  - `get_current_submissions(name)` covers one submission contract, on the service and
+      the resource (`GET /submission/contract/{name}/overview`).
+  - `get_project_current_submissions(project_name)` covers every submission contract of
+      a project, with `submission_contract_name` as the first column
+      (`GET /api/v1/project/{project_name}/submissions/overview`).
+  - Both build their rows with the private static `_extract_submission_rows`.
+  - The docstrings state what callers must handle: an empty result has no columns, `created_at` is an ISO 8601 string, which value wins when a replace-key field shares a fixed column's name, and (in the project view) that `NaN` turns integer
+      replace-key values into floats.
+  - **Docs:** the client API reference (`docs/reference/client.md`) now renders `ProcessingOutcome`, `ProcessingError`, `FailureRow` and `CheckSummary`. The docstrings of `SubmissionContractResource.submit` and `CrossSubmitter.submit` now point to `get_submission_info`. The CLAUDE.md submission-service paragraph lists the
+    new methods and models.
+  - **CLAUDE.md working rule:** Claude may now run specific tests by node ID without asking. Broader validation (full suite, lint, type-check, ...) still needs permission.
+
+  ## Testing
+  - New respx tests in `test_submission_service.py` cover:
+  - the `get_submission_info` rename, with a `current` outcome carrying `row_counts`,
+      `replace_key_values` and `replaces` (parsed to a `UUID`);
+  - `TestGetSubmissionFile`, `TestDeleteSubmission`, `TestGetCurrentSubmissions` and
+      `TestGetProjectCurrentSubmissions`.
+  - New tests in `test_schemas.py` (`TestProcessingOutcome`) check that:
+  - `FailureRow`'s fields match a real `SchemaValidationError.to_list()` row, plus
+      `target` and `count`;
+    - a rejected outcome parses at every nesting level;
+    - a response without an outcome gives `None`.
+  - New delegation test for `SubmissionContractResource.get_current_submissions`.
+  - Results: the full test suite and mypy passed on `2e4e954`. After the review fixes in `08404ee` (docstrings, test helpers, one extended test), the changed tests passed:
+    `test_get_submission_info`, `TestGetCurrentSubmissions` and `TestGetProjectCurrentSubmissions`, 9 tests. The full suite and mypy were not rerun after `08404ee`. The ruff and ruff-format pre-commit hooks passed on both commits.
+
+  ## Notes for reviewer
+  - **Project route on the submission service:** `get_project_current_submissions` is the one route outside `/submission`. It sits on `SubmissionContractService` on purpose, because its response is submission data shaped like the contract view. A dedicated
+    project service belongs to #162.
+  - **Column order in the project view:** it is whatever pandas gives. A replace-key field first seen in a later contract lands after `rows`. The docstring says so, and the test
+    pins it.
+  - **Column-name clashes:** replace-key columns keep their plain names, with no guard. A field named `uuid`, `submitted_by`, `created_at` or `original_filename` replaces that value; one named `target`, `data_contract` or `rows` is dropped. The docstrings
+    say so.
+  - **`created_at` stays a string** in both frames, while `Submission.created_at` is a `datetime`. This is documented rather than converted, because the empty frame has no
+    column to convert.
+  - **Out of scope:** presenting the processing outcome is #154. Project member and access
+    endpoints are #162.
+
+  <!-- described-head: 08404ee41cb23686261b183177809a1a4741223e -->
+
+  ---------
+
+  Co-authored-by: Claude <noreply@anthropic.com>
+
+
+
 ## v0.40.0 (2026-11-29)
 
 ### Bug fixes

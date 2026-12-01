@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC, datetime
 from io import BytesIO
 from typing import TYPE_CHECKING, Any
@@ -220,6 +221,27 @@ class SubmissionContractResource:
         """
         return self._service.list_submissions(self.name)
 
+    def get_current_submissions(self) -> pd.DataFrame:
+        """Get this submission contract's current Submissions, one row per target.
+
+        The replace-key columns keep the plain names of the replace-key fields.
+        A field named `uuid`, `submitted_by`, `created_at` or `original_filename`
+        replaces that column's value; a field named `target`, `data_contract` or
+        `rows` is dropped in favour of the target's value. `created_at` is an
+        ISO 8601 string.
+
+        Returns:
+            pd.DataFrame: The columns `uuid`, `submitted_by`, `created_at`,
+                `original_filename`, one column per replace-key field, then
+                `target`, `data_contract` and `rows`. Empty and without columns
+                if there are no current Submissions.
+
+        Raises:
+            CrossClientError: If the request fails, e.g. `ResourceNotFoundError`
+                if the submission contract no longer exists.
+        """
+        return self._service.get_current_submissions(self.name)
+
     def validate_submission(
         self,
         df: pd.DataFrame,
@@ -267,19 +289,31 @@ class SubmissionContractResource:
             ValueError: A target names a contract that cannot be read.
             KeyError: A column named by a target's `filters` is absent from the
                 bundle.
+            pyarrow.ArrowException: The bundle cannot be written as parquet,
+                e.g. `ArrowTypeError` or `ArrowInvalid` for a column mixing
+                strings and integers. Cast the column to one type first.
             CrossClientError: A read from the CROSS platform failed.
         """
         resolver = CrossContractResolver(self._service._client.contracts)
-        return SubmissionHandler(self.contract, df).validate_submission(
+        targets = SubmissionHandler(self.contract, df).validate_submission(
             resolver=resolver,
             check_existing_primary_key=check_existing_primary_key,
             check_existing_foreign_key=check_existing_foreign_key,
             check_dimension_granularity=check_dimension_granularity,
             lazy=lazy,
         )
+        # The bundle is uploaded as parquet; fail now if it cannot be written.
+        df.to_parquet(BytesIO(), index=False)
+        return targets
 
     def submit(
-        self, df: pd.DataFrame, filename: str | None = None, validate: bool = True
+        self,
+        df: pd.DataFrame,
+        filename: str | None = None,
+        validate: bool = True,
+        wait: bool = False,
+        timeout: float = 300.0,
+        on_poll: Callable[[Submission], None] | None = None,
     ) -> Submission:
         """Validate a delivered bundle, then upload it under this submission contract.
 
@@ -291,8 +325,9 @@ class SubmissionContractResource:
 
         Validation here is advisory: the CROSS platform validates the
         submission again on ingest and can still reject it. Processing on the
-        platform is asynchronous; follow the returned submission's state with
-        `SubmissionContractService.get_submission`.
+        platform is asynchronous: without `wait`, the returned Submission is
+        only `received`; with `wait=True` this call returns once processing has
+        finished.
 
         Args:
             df (pd.DataFrame): The bundle as delivered.
@@ -302,9 +337,19 @@ class SubmissionContractResource:
                 e.g. `my_contract_20261017124301.parquet`.
             validate (bool, optional): Whether to validate the bundle before
                 uploading it. Defaults to `True`.
+            wait (bool, optional): Whether to wait until the platform has
+                processed the submission. Defaults to `False`.
+            timeout (float, optional): Seconds to wait before giving up. Only
+                used with `wait=True`. Defaults to `300.0`.
+            on_poll (Callable[[Submission], None] | None, optional): Called with
+                each polled Submission, the final one included. Only used with
+                `wait=True`. Defaults to `None`.
 
         Returns:
-            Submission: The created submission, in state `received`.
+            Submission: The created submission, in state `received`; with
+                `wait=True`, the Submission in its final state, with its
+                processing outcome. A `rejected` or `failed` one is returned,
+                not raised.
 
         Raises:
             SchemaValidationError: The bundle does not satisfy the submission
@@ -319,11 +364,16 @@ class SubmissionContractResource:
                 bundle. Only with `validate=True`.
             pyarrow.ArrowException: The bundle cannot be written as parquet,
                 e.g. `ArrowTypeError` or `ArrowInvalid` for a column mixing
-                strings and integers. Can occur even when validation passes;
-                cast the column to one type before submitting.
+                strings and integers. With `validate=True` this is raised
+                before anything is uploaded; with `validate=False` it can
+                occur even though the data is valid, so cast the column to
+                one type before submitting.
             CrossClientError: A request to the CROSS platform failed, e.g.
                 `PermissionDeniedError` if the caller may not submit to the
                 contract's project.
+            SubmissionTimeoutError: With `wait=True`, no final state was
+                reached within `timeout`. The upload itself has succeeded;
+                keep waiting with `wait_until_processed(error.uuid)`.
         """
         if filename is None:
             filename = f"{self.name}_{datetime.now(tz=UTC):%Y%m%d%H%M%S}"
@@ -332,6 +382,11 @@ class SubmissionContractResource:
         buffer = BytesIO()
         df.to_parquet(buffer, index=False)
         buffer.seek(0)
-        return self._service._upload_submission(
+        submission = self._service._upload_submission(
             self.name, buffer, f"{filename}.parquet"
+        )
+        if not wait:
+            return submission
+        return self._service.wait_until_processed(
+            submission, timeout=timeout, on_poll=on_poll
         )
