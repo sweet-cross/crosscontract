@@ -1,5 +1,59 @@
 # CHANGELOG
 
+## v0.42.1 (2026-12-01)
+
+### Bug fixes
+
+
+- **keep MapColumnValues' KEEP_ORIGINAL default out of the JSON schema** ([`a72ae81`](https://github.com/sweet-cross/crosscontract/commit/a72ae810ce5f2b7545b1f594691a01033d105ca7))
+
+  ## Summary Fixes #169. Building the JSON schema of any model that holds `MapColumnValues` (e.g. `SubmissionContract`, or FastAPI building its OpenAPI document) emitted a `PydanticJsonSchemaWarning`, because the field's default was the bare `KEEP_ORIGINAL = object()` sentinel, which pydantic cannot encode.
+
+  ## Changes
+  - `MapColumnValues.default_value` uses `default_factory=lambda: KEEP_ORIGINAL` instead of `default=KEEP_ORIGINAL`. Pydantic leaves factory defaults out of the JSON schema, and the field still defaults to the same sentinel object at runtime, so the `is KEEP_ORIGINAL` checks and the wrap serializer are unaffected. The field's `description` still documents that omitting it keeps unmapped values unchanged.
+
+  ## Testing
+  - New `test_json_schema_builds_without_warning`, parametrized over `MapColumnValues` and `SubmissionContract`, builds `model_json_schema()` with warnings turned into errors. It fails on `dev` without the fix and passes with it.
+  - The existing round-trip and keep-original tests still pass. The author reported the test suite and mypy green locally.
+
+  ## Notes for reviewer
+  - Once released, cross_back can drop its message-matched `filterwarnings` entry for this warning.
+
+
+### Documentation
+
+
+- **group the entry points under Using the platform and separate CLAUDE.md from the glossary** ([`50b7259`](https://github.com/sweet-cross/crosscontract/commit/50b72598c451a8d407c912c0e39fcedf20e57979))
+
+  ## Docs site
+
+  - New navbar group **Using the platform**: an overview page ("which one do I need?"), then CrossReader, CrossSubmitter, Releasing data, and CrossClient last as the low-level option.
+  - New **CrossSubmitter** page and API reference page, covering validating, submitting, waiting, the Submission states, and reports and files. The section on validating against a local submission contract moves here from the CrossClient page.
+  - The **CrossReader** page is rewritten as a full user guide: finding contracts, loading variables, `get_data` with filters, aggregation and labels, dimensions, and caching.
+  - **Releasing data** is now its own section instead of sitting under CrossReader.
+
+  ## Docstrings
+
+  - `CrossReader` and the reader's variable classes (`CrossDataVariable` and the dimension classes) now follow `.claude/rules/python.md`:
+  - Google style, Markdown only, with `Args`/`Returns`/`Raises` sections.
+    - `Examples:` on `CrossReader`, `CrossDataVariable` and `get_data`.
+    - No design rationale.
+  - The only code change is a `-> str` return type on the two `__str__` methods. The strict docs build needs it to read their `Returns` section.
+
+  ## CLAUDE.md and glossary
+
+  - Each kind of fact now has one home: meanings in the glossary, decisions in ADRs, behaviour in docstrings, and where things live plus the rules for changing them in CLAUDE.md.
+  - CLAUDE.md:
+  - Swaps the module-by-module Architecture prose for a package table, keeping only the rules recorded nowhere else.
+    - Links `CONTRIBUTING.md` instead of loading it into every session.
+  - Glossary:
+  - Fixes stale entries: Client as the only write path, two-step vs three-step submission validation, the release adapter's fetch path, and transformations in a build spec.
+    - Drops implementation detail and resolved ambiguities.
+
+  `mkdocs build --strict` passes. The test suite was not run locally.
+
+
+
 ## v0.42.0 (2026-11-30)
 
 ### Features
