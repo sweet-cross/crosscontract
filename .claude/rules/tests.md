@@ -36,7 +36,7 @@ Structure and mocking:
 
 - Group tests in classes (`class TestX:`) by the unit or behavior under test.
 - Use `pytest.mark.parametrize` for related cases instead of duplicated test
-  functions; cover the meaningful cases, not every possible one.
+  functions; cover the cases the code treats differently, not every possible input.
 - Share setup through reusable fixtures where it pays off. Fixtures that create data
   must clean it up even when the test fails (yield-fixture teardown).
 - Mock collaborators with `spec=` (e.g. `AsyncMock(spec=<Class>)`), and use real pure

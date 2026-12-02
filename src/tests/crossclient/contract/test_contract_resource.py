@@ -17,20 +17,19 @@ from crosscontract.exceptions import SchemaValidationError, ValidationError
 CONTRACTS_URL = "https://api.example.com/api/v1/contract/"
 
 
-def _response_dict(contract: CrossContract, status: str = "Draft") -> dict:
+def _response_dict(contract: CrossContract) -> dict:
     """Build a server-style response dict for a given contract."""
     return {
         "name": contract.name,
-        "status": status,
         "contract_type": contract.contract_type,
         "contract": contract.model_dump(mode="json"),
     }
 
 
 def _make_resource(
-    service: ContractService, contract: CrossContract, status: str = "Draft"
+    service: ContractService, contract: CrossContract
 ) -> ContractResource:
-    return ContractResource.from_response(service, _response_dict(contract, status))
+    return ContractResource.from_response(service, _response_dict(contract))
 
 
 @pytest.fixture
@@ -48,11 +47,8 @@ class TestInitialize:
     ):
         """from_response builds a fully populated resource from a response dict."""
         contract: CrossContract = contract_factory.build(name="test_contract")
-        resource = ContractResource.from_response(
-            service, _response_dict(contract, "Draft")
-        )
+        resource = ContractResource.from_response(service, _response_dict(contract))
         assert resource.name == "test_contract"
-        assert resource.status == "Draft"
         assert resource.contract_type == contract.contract_type
         assert resource.contract.name == "test_contract"
 
@@ -61,28 +57,26 @@ class TestInitialize:
         with pytest.raises(PydanticValidationError):
             ContractResource.from_response(
                 service,
-                {"name": "x", "status": "Draft", "contract_type": "General"},
+                {"name": "x", "contract_type": "General"},
             )
 
-    def test_from_response_invalid_status(
+    def test_from_response_ignores_status(
         self, service: ContractService, contract_factory: type[ModelFactory]
-    ):
-        """Status outside the allowed literal values is rejected."""
+    ) -> None:
+        """A `status` key sent by the CROSS platform is ignored."""
         contract: CrossContract = contract_factory.build(name="test_contract")
-        payload = _response_dict(contract, status="Bogus")
-        with pytest.raises(PydanticValidationError):
-            ContractResource.from_response(service, payload)
+        payload = {**_response_dict(contract), "status": "Active"}
+        resource = ContractResource.from_response(service, payload)
+        assert resource.name == "test_contract"
+        assert not hasattr(resource, "status")
 
     def test_representation(
         self, service: ContractService, contract_factory: type[ModelFactory]
     ):
         """Test the string representation of ContractResource."""
         contract: CrossContract = contract_factory.build(name="test_contract")
-        resource = _make_resource(service, contract, status="Draft")
-        repr_str = repr(resource)
-        assert "ContractResource" in repr_str
-        assert "test_contract" in repr_str
-        assert "Draft" in repr_str
+        resource = _make_resource(service, contract)
+        assert repr(resource) == "ContractResource(name=test_contract)"
 
 
 class TestRefresh:
@@ -91,18 +85,15 @@ class TestRefresh:
     ):
         """refresh() pulls fresh fields via the service and replaces local state."""
         initial = contract_factory.build(name="test_contract", title="old")
-        resource = _make_resource(service, initial, status="Draft")
+        resource = _make_resource(service, initial)
 
         updated = _make_resource(
-            service,
-            contract_factory.build(name="test_contract", title="new"),
-            status="Active",
+            service, contract_factory.build(name="test_contract", title="new")
         )
         resource._service.get = Mock(return_value=updated)
 
         resource.refresh()
         assert resource.contract.title == "new"
-        assert resource.status == "Active"
 
     def test_refresh_name_mismatch(
         self, service: ContractService, contract_factory: type[ModelFactory]
@@ -115,17 +106,6 @@ class TestRefresh:
 
         with pytest.raises(ValueError, match="does not match resource name"):
             resource.refresh()
-
-
-class TestChangeStatus:
-    def test_change_status_success(self, contract_resource: ContractResource):
-        """Test changing contract status successfully."""
-        contract_resource._service.change_status = Mock(return_value=None)
-        contract_resource.change_status("Retired")
-        contract_resource._service.change_status.assert_called_once_with(
-            contract_resource.name, "Retired"
-        )
-        assert contract_resource.status == "Retired"
 
 
 class TestAddData:
@@ -264,11 +244,6 @@ class TestImmutability:
         """Test that the name attribute is immutable."""
         with pytest.raises(AttributeError):
             contract_resource.name = "new_name"
-
-    def test_immutable_status(self, contract_resource: ContractResource):
-        """Test that the status attribute is immutable."""
-        with pytest.raises(AttributeError):
-            contract_resource.status = "Active"
 
     def test_immutable_contract(self, contract_resource: ContractResource):
         """Test that the contract attribute is immutable."""
@@ -465,24 +440,14 @@ class TestPassThrough:
             unique=True,
         )
 
-    def test_drop_data_success(self, contract_resource: ContractResource):
-        """Test dropping data successfully."""
-        contract_resource._service._drop_data_table = Mock(return_value=None)
-
-        contract_resource.drop_data()
-
-        contract_resource._service._drop_data_table.assert_called_once_with(
-            contract_resource.name
-        )
-
 
 class TestDeleteData:
     def test_delete_data_success(
         self, service: ContractService, contract_factory: type[ModelFactory]
     ):
-        """delete_data delegates to the service when the contract is Active."""
+        """delete_data delegates to the service."""
         contract: CrossContract = contract_factory.build(name="contract")
-        resource = _make_resource(service, contract, status="Active")
+        resource = _make_resource(service, contract)
         resource._service._delete_data = Mock(return_value=None)
 
         filters = {"region": "DE"}
@@ -503,7 +468,7 @@ class TestDeleteData:
         forwarding.
         """
         contract: CrossContract = contract_factory.build(name="contract")
-        resource = _make_resource(service, contract, status="Active")
+        resource = _make_resource(service, contract)
         resource._service._delete_data = Mock(return_value=None)
 
         resource.delete_data({}, project_name="my_project", confirm_delete_all=True)
@@ -514,42 +479,3 @@ class TestDeleteData:
             project_name="my_project",
             confirm_delete_all=True,
         )
-
-    @pytest.mark.parametrize("status", ["Draft", "Suspended", "Retired"])
-    def test_delete_data_non_active_status_raises(
-        self,
-        service: ContractService,
-        contract_factory: type[ModelFactory],
-        status: str,
-    ):
-        """delete_data raises locally when the cached status is not Active."""
-        contract: CrossContract = contract_factory.build(name="contract")
-        resource = _make_resource(service, contract, status=status)
-        resource._service._delete_data = Mock(return_value=None)
-
-        with pytest.raises(ValueError, match="must be 'Active'"):
-            resource.delete_data({"region": "DE"})
-
-        resource._service._delete_data.assert_not_called()
-
-    @pytest.mark.parametrize("status", ["Draft", "Suspended", "Retired"])
-    def test_delete_data_status_check_precedes_confirm_delete_all(
-        self,
-        service: ContractService,
-        contract_factory: type[ModelFactory],
-        status: str,
-    ):
-        """The status check fires ahead of the confirmation, not after it.
-
-        An unfiltered delete on a non-Active contract must fail on the status,
-        so the widest deletion the client offers stays behind the same local
-        gate as a filtered one.
-        """
-        contract: CrossContract = contract_factory.build(name="contract")
-        resource = _make_resource(service, contract, status=status)
-        resource._service._delete_data = Mock(return_value=None)
-
-        with pytest.raises(ValueError, match="must be 'Active'"):
-            resource.delete_data({}, confirm_delete_all=True)
-
-        resource._service._delete_data.assert_not_called()

@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 from pydantic import BaseModel
@@ -13,9 +13,6 @@ if TYPE_CHECKING:  # pragma: no cover
     from .contract_service import ContractService, FilterValue
 
 
-ContractStatus = Literal["Draft", "Active", "Suspended", "Retired"]
-
-
 class _ContractEntryPayload(BaseModel):
     """Client-side mirror of the server's `DataContractEntryResponse`.
 
@@ -24,7 +21,6 @@ class _ContractEntryPayload(BaseModel):
     """
 
     name: str
-    status: ContractStatus
     contract_type: str
     contract: dict[str, Any]
 
@@ -39,7 +35,6 @@ class ContractResource:
 
     Attributes:
         name (str): The name of the contract.
-        status (str): The status of the contract.
         contract (CrossContract): The full contract details.
         contract_type (str): The type of the contract, e.g. `"General"`.
         service (ContractService): The owning `ContractService`.
@@ -57,7 +52,6 @@ class ContractResource:
         """
         self._service = service
         self._name = payload.name
-        self._status = payload.status
         self._contract_type = payload.contract_type
         self._contract = CrossContract.from_server(payload.contract)
 
@@ -74,10 +68,6 @@ class ContractResource:
     @property
     def name(self) -> str:
         return self._name
-
-    @property
-    def status(self) -> ContractStatus:
-        return self._status
 
     @property
     def contract_type(self) -> str:
@@ -108,16 +98,7 @@ class ContractResource:
         super().__setattr__(name, value)
 
     def __repr__(self):
-        return f"ContractResource(name={self.name}, status={self.status})"
-
-    def change_status(self, status: ContractStatus) -> None:
-        """Change the status of the contract.
-
-        Args:
-            status (ContractStatus): The new status for the contract.
-        """
-        self._service.change_status(self.name, status)
-        self._status = status
+        return f"ContractResource(name={self.name})"
 
     def refresh(self) -> None:
         """Re-fetch the contract details from the CROSS platform."""
@@ -128,7 +109,6 @@ class ContractResource:
                 f"resource name '{self.name}'."
             )
         self._contract = remote.contract
-        self._status = remote.status
         self._contract_type = remote.contract_type
 
     def _prepare_dataframe_csv_upload(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -276,23 +256,6 @@ class ContractResource:
                 validation_errors=e.to_list(),
             ) from e
 
-    def drop_data(self) -> None:
-        """Drop the storage table backing the contract on the CROSS platform.
-
-        This is a decommissioning operation: it discards the data of **every**
-        project that submitted under this contract, not only the caller's, and
-        requires the contract to be `Retired`. It is restricted to
-        administrators. To remove only the rows owned by one project, use
-        `delete_data()` — with `confirm_delete_all=True` to clear that
-        project's rows entirely.
-
-        Raises:
-            CrossClientError: If the request fails. Raised via
-                `raise_from_response` as a more specific client exception such
-                as `ResourceNotFoundError` or `ConflictError`.
-        """
-        self._service._drop_data_table(self.name)
-
     def delete_data(
         self,
         filters: "dict[str, FilterValue | list[FilterValue]]",
@@ -302,10 +265,7 @@ class ContractResource:
     ) -> None:
         """Delete rows from the contract's data matching the given equality filters.
 
-        Only rows owned by the resolved project are removed, and the contract
-        must be `Active`. `drop_data()` is the wider, separate operation: it
-        drops the whole storage table across every project and requires the
-        contract to be `Retired`.
+        Only rows owned by the resolved project are removed.
 
         Args:
             filters (dict): Mapping of column name to value (or list of values)
@@ -325,21 +285,12 @@ class ContractResource:
                 `False`.
 
         Raises:
-            ValueError: If the contract's cached status is not `"Active"`, or
-                if `filters` is empty and `confirm_delete_all` is False. The
-                status check is local and uses the cached status; call
-                `refresh()` first if the status may have changed on the CROSS
-                platform.
+            ValueError: If `filters` is empty and `confirm_delete_all` is
+                False.
             CrossClientError: Propagated from the underlying service/HTTP
                 request if the deletion request fails due to client, server,
                 or network-related errors.
         """
-        if self._status != "Active":
-            raise ValueError(
-                f"Cannot delete data from contract '{self.name}': status is "
-                f"'{self._status}', must be 'Active'. Call refresh() if the "
-                "status may have changed on the server."
-            )
         self._service._delete_data(
             self.name,
             filters,

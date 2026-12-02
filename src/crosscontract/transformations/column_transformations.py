@@ -83,7 +83,7 @@ class MapColumnValues(BaseTransformation):
     # has no serialized form and would crash the JSON encoder. The wrap
     # serializer below puts the key back whenever it holds a real value.
     default_value: Any = Field(
-        default=KEEP_ORIGINAL,
+        default_factory=lambda: KEEP_ORIGINAL,
         exclude=True,
         description=(
             "Value used for entries absent from `mapping`. When omitted the original"

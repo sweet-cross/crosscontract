@@ -1,5 +1,123 @@
 # CHANGELOG
 
+## v0.43.0 (2026-12-02)
+
+### Features
+
+
+- **remove the contract status lifecycle from the client** ([`e1a0b17`](https://github.com/sweet-cross/crosscontract/commit/e1a0b17f7c50c18f9646bb0f90457fc5cb0d3388))
+
+  ## Summary The CROSS platform is dropping the contract status lifecycle (Draft → Active → Suspended → Retired) and hard deletion, see sweet-cross/cross_back#640. This branch removes both from the client. Afterwards the server can stop sending `status` and remove the `/contract/{name}/state` and `/contract/{name}/storage` routes, and deleting a contract becomes the only way its data table is dropped. The client has to be released before the server reaches prod: on `dev` the payload model requires `status`, so a client without this change fails to parse contracts once the server stops sending it. Closes #157.
+
+  ## Changes
+  - **Payload and resource** (`contract_resource.py`):
+  - Removed `ContractStatus`, the `status` field on `_ContractEntryPayload`, the `ContractResource.status` property and `ContractResource.change_status()`.
+  - `refresh()` no longer copies a status, and `__repr__` is now `ContractResource(name=...)`.
+  - **Service** (`contract_service.py`):
+  - Removed `ContractService.change_status()` and the `activate` argument of `create()`, because contracts now get their data table when they are created.
+  - **Hard deletion removed:**
+  - `ContractService.delete()` loses its `hard` argument and makes a single `DELETE /contract/{name}` call. It still says nothing when the contract doesn't exist.
+  - `ContractService._drop_data_table()` and `ContractResource.drop_data()` are removed, since the storage route they called no longer exists.
+  - **Local guard removed**: `ContractResource.delete_data()` no longer raises `ValueError` when the cached status isn't `Active`. The platform does the guarding.
+  - **Docstrings follow the new rules:**
+  - A contract can be deleted only while its data table holds no rows, and the table is dropped together with the contract. Otherwise the platform answers `409`, which reaches the caller as `ConflictError`. Deleting a contract is admin-only.
+  - The `Retired`/`Active` requirements are gone from `delete`, `delete_data`, `_delete_data` and `overview()`.
+  - The `Raises:` sections of `create` and `get` now name `CrossClientError` instead of `httpx.HTTPStatusError`.
+  - **User docs:**
+  - `docs/client/index.md` drops the "Required status" column and the `drop_data()` row from the deletion table, and replaces the `drop_data` paragraph with one on deleting a contract.
+  - `notebooks/client_tutorial.ipynb` no longer calls `create(..., activate=True)`, `change_status("retired")` or `drop_data()`. Its deletion example empties the contract with `delete_data({}, confirm_delete_all=True)` and then deletes it.
+  - The tutorial prose no longer mentions statuses, and the stored `ContractResource` repr output is updated.
+  - **Glossary**:
+  - Removed the **Draft / Active / Suspended / Retired** entry, and the references to "the lifecycle" under **CROSS platform**, **Client** and the relationships list.
+    - "Roles and lifecycle" is renamed to "Roles".
+
+  ## Testing
+  - **Removed** the tests for `change_status` (resource and service), activation on create, invalid status values, status immutability, the local status check in `delete_data`, hard delete, `_drop_data_table` and `drop_data()`. Removed `status` from all mocked responses.
+  - **Added `test_from_response_ignores_status`**: a payload that still carries `status` parses, and the resource exposes no `status` attribute.
+  - **Added `test_delete_contract_propagates_conflict`**: a `409` from `DELETE /contract/{name}` raises `ConflictError`.
+  - **Results:**
+    - The changed and added tests passed in this session.
+  - The full test suite, ruff and mypy passed on the final state (reported by the author; not run in this session).
+    - The pre-commit hooks (ruff, ruff-format) passed on each commit.
+
+  ## Notes for reviewer
+  - **Breaking changes**, hence `feat!` and the `BREAKING CHANGE:` footer below:
+  - `ContractService.create()` loses `activate`, and `ContractService.delete()` loses `hard`.
+  - `ContractResource.status`, `ContractResource.change_status()`, `ContractResource.drop_data()` and `ContractService.change_status()` are removed.
+  - **`status` is removed, not made optional.** The issue suggested keeping it optional for a while. That isn't needed: `_ContractEntryPayload` is a plain `BaseModel`, which ignores unknown keys, so responses from servers that still send `status` keep parsing. No follow-up release is needed to drop the field.
+  - **Emptying a contract that holds data is left to admin tooling.** An admin deletes each project's rows (`delete_data(..., project_name=..., confirm_delete_all=True)`) and then the contract. Looping over all projects is an admin task, so this client offers no call for it.
+  - **Release order:**
+    1. Merge cross_back#640.
+    2. Release crosscontract with this change.
+    3. Bump crosscontract in cross_back.
+    4. Deploy the server to prod.
+  - **Accepted out-of-sync window.** Between this release and the prod deploy, a new client talks to the old server, which affects only admin operations:
+    - `create()` leaves contracts in Draft with no data table.
+  - Active contracts can't be deleted, because the old server only deletes Draft or Retired contracts and the client no longer has a way to retire them or drop their table.
+  - Clients that aren't upgraded stop parsing contracts once the server stops sending `status`.
+  - **Stale notebook output.** The stored `overview()` output in the tutorial still shows a `status` column. That column is the platform's actual response, so it disappears when the notebook is re-run after the server change.
+  - **Out of scope:** contract ownership, and opening deletion to Project Managers. The deletion docstrings will need updating again if ownership is added.
+
+  <!-- described-head: 1e9ec8134ffae8068b5a0284b2ecf130691cb8dc -->
+
+  > **BREAKING CHANGE:** `ContractService.create()` no longer accepts `activate` and `ContractService.delete()` no longer accepts `hard`; `ContractResource.status`, `ContractResource.change_status()`, `ContractResource.drop_data()` and `ContractService.change_status()` are removed.
+
+
+
+## v0.42.1 (2026-12-01)
+
+### Bug fixes
+
+
+- **keep MapColumnValues' KEEP_ORIGINAL default out of the JSON schema** ([`a72ae81`](https://github.com/sweet-cross/crosscontract/commit/a72ae810ce5f2b7545b1f594691a01033d105ca7))
+
+  ## Summary Fixes #169. Building the JSON schema of any model that holds `MapColumnValues` (e.g. `SubmissionContract`, or FastAPI building its OpenAPI document) emitted a `PydanticJsonSchemaWarning`, because the field's default was the bare `KEEP_ORIGINAL = object()` sentinel, which pydantic cannot encode.
+
+  ## Changes
+  - `MapColumnValues.default_value` uses `default_factory=lambda: KEEP_ORIGINAL` instead of `default=KEEP_ORIGINAL`. Pydantic leaves factory defaults out of the JSON schema, and the field still defaults to the same sentinel object at runtime, so the `is KEEP_ORIGINAL` checks and the wrap serializer are unaffected. The field's `description` still documents that omitting it keeps unmapped values unchanged.
+
+  ## Testing
+  - New `test_json_schema_builds_without_warning`, parametrized over `MapColumnValues` and `SubmissionContract`, builds `model_json_schema()` with warnings turned into errors. It fails on `dev` without the fix and passes with it.
+  - The existing round-trip and keep-original tests still pass. The author reported the test suite and mypy green locally.
+
+  ## Notes for reviewer
+  - Once released, cross_back can drop its message-matched `filterwarnings` entry for this warning.
+
+
+### Documentation
+
+
+- **group the entry points under Using the platform and separate CLAUDE.md from the glossary** ([`50b7259`](https://github.com/sweet-cross/crosscontract/commit/50b72598c451a8d407c912c0e39fcedf20e57979))
+
+  ## Docs site
+
+  - New navbar group **Using the platform**: an overview page ("which one do I need?"), then CrossReader, CrossSubmitter, Releasing data, and CrossClient last as the low-level option.
+  - New **CrossSubmitter** page and API reference page, covering validating, submitting, waiting, the Submission states, and reports and files. The section on validating against a local submission contract moves here from the CrossClient page.
+  - The **CrossReader** page is rewritten as a full user guide: finding contracts, loading variables, `get_data` with filters, aggregation and labels, dimensions, and caching.
+  - **Releasing data** is now its own section instead of sitting under CrossReader.
+
+  ## Docstrings
+
+  - `CrossReader` and the reader's variable classes (`CrossDataVariable` and the dimension classes) now follow `.claude/rules/python.md`:
+  - Google style, Markdown only, with `Args`/`Returns`/`Raises` sections.
+    - `Examples:` on `CrossReader`, `CrossDataVariable` and `get_data`.
+    - No design rationale.
+  - The only code change is a `-> str` return type on the two `__str__` methods. The strict docs build needs it to read their `Returns` section.
+
+  ## CLAUDE.md and glossary
+
+  - Each kind of fact now has one home: meanings in the glossary, decisions in ADRs, behaviour in docstrings, and where things live plus the rules for changing them in CLAUDE.md.
+  - CLAUDE.md:
+  - Swaps the module-by-module Architecture prose for a package table, keeping only the rules recorded nowhere else.
+    - Links `CONTRIBUTING.md` instead of loading it into every session.
+  - Glossary:
+  - Fixes stale entries: Client as the only write path, two-step vs three-step submission validation, the release adapter's fetch path, and transformations in a build spec.
+    - Drops implementation detail and resolved ambiguities.
+
+  `mkdocs build --strict` passes. The test suite was not run locally.
+
+
+
 ## v0.42.0 (2026-11-30)
 
 ### Features

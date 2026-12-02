@@ -1,5 +1,5 @@
 import io
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
@@ -38,12 +38,11 @@ class TestCreate:
         """Test creating a contract successfully."""
         # Mock the create endpoint
         # The service calls: client.post(self._route, json=json_payload)
-        # It expects a JSON response with name, status, contract_type, and contract
+        # It expects a JSON response with name, contract_type, and contract
         valid_contract = valid_contracts[0]
         expected_response = {
             "name": valid_contract.name,
             "contract": valid_contract.model_dump(mode="json"),
-            "status": "Draft",
             "contract_type": valid_contract.contract_type,
         }
 
@@ -54,35 +53,9 @@ class TestCreate:
         assert mock_route.called
         assert isinstance(result, ContractResource)
         assert result.name == valid_contract.name
-        assert result.status == "Draft"
         # Verify payload sent matches
         request = mock_route.calls.last.request
         assert request.headers["Authorization"] == "Bearer token_123"
-
-    @respx.mock
-    def test_create_contract_activation(
-        self, service: ContractService, valid_contracts: list[CrossContract]
-    ):
-        """Test creating a contract with activation."""
-        valid_contract: CrossContract = valid_contracts[0]
-        # 1. Create response
-        create_response = {
-            "name": valid_contract.name,
-            "contract": valid_contract.model_dump(mode="json"),
-            "status": "Draft",
-            "contract_type": valid_contract.contract_type,
-        }
-        create_route = respx.post(CONTRACTS_URL).respond(201, json=create_response)
-
-        # 2. Activation response
-        activate_url = f"{CONTRACTS_URL}{valid_contract.name}/state"
-        activate_route = respx.patch(activate_url).respond(200, json="Active")
-
-        result = service.create(valid_contract, activate=True)
-
-        assert create_route.called
-        assert activate_route.called
-        assert result.status == "Active"
 
     @respx.mock
     def test_create_contract_http_error(
@@ -106,7 +79,6 @@ class TestGet:
         get_url = f"{CONTRACTS_URL}{contract_name}"
         expected_response = {
             "contract": valid_contract.model_dump(mode="json"),
-            "status": "Active",
             "contract_type": valid_contract.contract_type,
             "name": contract_name,
         }
@@ -129,7 +101,6 @@ class TestGet:
             {
                 "name": contract.name,
                 "contract": contract.model_dump(mode="json"),
-                "status": "Active",
                 "contract_type": contract.contract_type,
             }
             for contract in valid_contracts
@@ -155,7 +126,6 @@ class TestGet:
             {
                 "name": contract.name,
                 "contract": contract.model_dump(mode="json"),
-                "status": "Active",
                 "contract_type": contract.contract_type,
             }
             for contract in valid_contracts
@@ -178,7 +148,6 @@ class TestGet:
             {
                 "name": contract.name,
                 "contract": contract.model_dump(mode="json"),
-                "status": "Active",
                 "contract_type": contract.contract_type,
             }
             for contract in valid_contracts
@@ -201,7 +170,6 @@ class TestGet:
             {
                 "name": contract.name,
                 "contract": contract.model_dump(mode="json"),
-                "status": "Active",
                 "contract_type": contract.contract_type,
             }
             for contract in valid_contracts
@@ -244,30 +212,24 @@ class TestDelete:
         respx.delete(delete_url).respond(204)
 
         # Call delete method
-        service.delete(contract_name, hard=False)
+        service.delete(contract_name)
 
         # Verify that the delete route was called
         assert respx.calls.last.request.method == "DELETE"
         assert respx.calls.last.request.url == delete_url
 
     @respx.mock
-    def test_delete_contract_hard(self, service: ContractService):
-        """Test deleting a contract successfully."""
-        contract_name = "contract_to_delete"
-        delete_url = f"{CONTRACTS_URL}{contract_name}"
+    def test_delete_contract_propagates_conflict(
+        self, service: ContractService
+    ) -> None:
+        """A 409 from the CROSS platform reaches the caller as `ConflictError`."""
+        contract_name = "contract_with_data"
+        respx.delete(f"{CONTRACTS_URL}{contract_name}").respond(
+            409, json={"detail": "data table is not empty"}
+        )
 
-        # Patch change_status and drop_data_table to raise Exception
-        service.change_status = Mock(side_effect=Exception("Status change failed"))
-        service._drop_data_table = Mock(side_effect=Exception("Drop table failed"))
-
-        respx.delete(delete_url).respond(204)
-
-        # Call delete method
-        service.delete(contract_name, hard=True)
-
-        # Verify that the delete route was called
-        assert respx.calls.last.request.method == "DELETE"
-        assert respx.calls.last.request.url == delete_url
+        with pytest.raises(ConflictError):
+            service.delete(contract_name)
 
     @respx.mock
     def test_delete_contract_not_exists(self, service: ContractService):
@@ -301,19 +263,6 @@ class TestDelete:
             with pytest.raises(ServerError):
                 service.delete(contract_name)
             assert mock_raise.called
-
-    @respx.mock
-    def test_delete_data_table(self, service: ContractService):
-        """Test dropping data table for a contract."""
-        contract_name = "contract_with_data"
-        drop_url = f"{CONTRACTS_URL}{contract_name}/storage"
-
-        respx.delete(drop_url).respond(204)
-
-        service._drop_data_table(contract_name)
-
-        assert respx.calls.last.request.method == "DELETE"
-        assert respx.calls.last.request.url == drop_url
 
 
 class TestDeleteData:
@@ -371,7 +320,7 @@ class TestDeleteData:
     def test_delete_data_empty_filters_raises(self, service: ContractService):
         """Empty filters raise ValueError without making an HTTP call.
 
-        The message must point at confirm_delete_all, not at drop_data().
+        The message must point at confirm_delete_all.
         """
         with pytest.raises(ValueError, match="confirm_delete_all"):
             service._delete_data("any_contract", filters={})
@@ -480,23 +429,6 @@ class TestDeleteData:
 
         with pytest.raises(ConflictError):
             service._delete_data(contract_name, filters={"region": "DE"})
-
-
-class TestChangeStatus:
-    @respx.mock
-    def test_change_status_success(self, service: ContractService):
-        """Test changing contract status successfully."""
-        contract_name = "contract_to_change"
-        new_status = "Active"
-        status_url = f"{CONTRACTS_URL}{contract_name}/state"
-
-        respx.patch(status_url).respond(200, json=new_status)
-
-        result = service.change_status(contract_name, new_status)
-
-        assert respx.calls.last.request.method == "PATCH"
-        assert respx.calls.last.request.url == status_url
-        assert result == new_status
 
 
 class TestAddData:

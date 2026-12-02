@@ -56,8 +56,8 @@ name.
 ### The platform and its access layers
 
 **CROSS platform**:
-The central server that stores **Contracts** and their data, enforces the lifecycle, and
-validates submitted data against its contract.
+The central server that stores **Contracts** and their data, and validates submitted
+data against its contract.
 _Avoid_: server, backend, API (when meaning the platform as a whole)
 
 **Reader**:
@@ -68,8 +68,8 @@ _Avoid_: Registry (the former name; `CrossRegistry` remains as a subclass of `Cr
 
 **Client**:
 The lower-level access layer to the **CROSS platform**, offering every operation the
-platform does, including managing **Contracts** and their lifecycle. The **Reader** and
-the **Submitter** stand on it. `CrossClient` in code.
+platform does, including managing **Contracts**. The **Reader** and the **Submitter**
+stand on it. `CrossClient` in code.
 
 **Submitter**:
 The provider-facing access layer, and the mirror of the **Reader** on the write side:
@@ -162,7 +162,7 @@ keys leaves those checks out entirely; supplying an empty collection runs them w
 nothing to compare against.
 _Avoid_: assembly, check building
 
-### Roles and lifecycle
+### Roles
 
 **Data provider**:
 The party that delivers data conforming to a **Contract** and runs **Data validation**
@@ -171,15 +171,6 @@ against that contract before submission.
 **Data consumer**:
 The party that reads data described by a **Contract**, relying on it to know the
 structure and meaning without inspecting the data first.
-
-**Draft / Active / Suspended / Retired**:
-The four lifecycle statuses of a **Contract** on the platform.
-- **Draft** — exists but not yet in force; not accepting data, freely editable.
-- **Active** — in force; data may be submitted and read.
-- **Suspended** — submissions stopped but the contract is not yet ready for deletion; a
-  reversible pause that may later return to **Active**. Existing data stays readable.
-- **Retired** — permanently decommissioned; terminal state and the only one from which
-  the stored data may be dropped.
 
 ### Naming — name, label, title
 
@@ -424,8 +415,7 @@ right name for that step alone), submission check
   another Dimension.
 - A hierarchical **Dimension** is a strict tree of **Members** across **Levels**, with an
   **"other" entry** per level — together these give the **Sum invariant**.
-- The **CROSS platform** stores **Contracts** and data and runs the lifecycle
-  (**Draft → Active ⇄ Suspended → Retired**).
+- The **CROSS platform** stores **Contracts** and data.
 - The **Reader** and the **Submitter** are the two role-facing layers over one
   **Client**: the **Reader** reads **Variables** for a **Data consumer**, the
   **Submitter** submits bundles for a **Data provider**.
