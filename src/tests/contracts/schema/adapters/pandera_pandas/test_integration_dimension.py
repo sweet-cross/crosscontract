@@ -49,6 +49,7 @@ def _make_df(rows: list[dict]) -> pd.DataFrame:
         "parent_id": pd.NA,
         "label": "a label",
         "description": "a description",
+        "color": pd.NA,
     }
     return pd.DataFrame([{**defaults, **r} for r in rows])
 

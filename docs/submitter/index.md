@@ -124,6 +124,15 @@ handler = SubmissionHandler(contract, df)
 handler.validate_submission(CrossContractResolver(client.contracts))
 ```
 
+To check only the bundle itself, without a client or a resolver, call
+`validate_bundle`. It checks the bundle against the submission contract's own schema,
+then raises `UnclaimedRowsError` for rows that no target claims. The targets are not
+validated:
+
+```python
+SubmissionHandler(contract, df).validate_bundle()
+```
+
 If the bundle arrives as an Excel workbook, read it into a frame first with
 `read_excel_bundle(contract, filename)` from `crosscontract.handlers`. This works for
 every submission contract: without an `excel_processor`, the first sheet is read as

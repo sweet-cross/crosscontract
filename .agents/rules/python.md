@@ -10,10 +10,9 @@ These apply to **all** Python code in this repository, application and tests ali
 ## Code
 
 - **Type hints** are mandatory everywhere, including test functions (`-> None`) and
-  fixtures. Use builtin generics and PEP 604 unions: `list[str]`, `dict[str, Any]`,
-  `X | None` — not `List`, `Dict`, `Optional`. mypy does not check `src/tests` (nor
+  fixtures. Many existing tests lack `-> None`; add it to tests you write or change, and
+  don't annotate others just to comply. mypy does not check `src/tests` (nor
   `main_dev.py`), so in tests this is enforced by review only.
-- **Import order**: stdlib → third-party → local.
 - **Import root**: imports use `from crosscontract import ...`. `pythonpath = "src"` in
   `pyproject.toml` makes this work without an editable install, though the package
   should be installed via `uv sync`.
@@ -98,3 +97,5 @@ Rules of thumb:
 - `@model_validator` / `@model_serializer` methods: document the invariant they enforce
   in the summary, plus `Returns:` (typically `Self`) and `Raises:` where applicable.
 - Properties: document via `Returns:` rather than restating the property name.
+
+<!-- init-repo-for-agents template: 969d8ee -->

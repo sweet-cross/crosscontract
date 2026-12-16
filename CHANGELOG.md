@@ -1,5 +1,194 @@
 # CHANGELOG
 
+## v0.45.1 (2026-12-16)
+
+### Bug fixes
+
+
+- **require every schema field as a column, with required controlling only nulls** ([`608c667`](https://github.com/sweet-cross/crosscontract/commit/608c667bb04033257116209af8ec6c42193b0a27))
+
+  ## Summary Before this change, a field with `"required": false` could be left out of the data and validation still passed. In Frictionless, `constraints.required` only says whether a field must have a value; it says nothing about leaving the column out. Every field of a schema is now a column (or a record key) the data must contain, and `required` only decides whether its values may be empty. Closes #179.
+
+  ## Changes
+  - **Pandera:** `BaseFieldConverter.get_kwargs` now sets `required=True` for every column and `nullable=not constraints.required`. Before, `constraints.required` went to pandera's `required`, which controls whether the column must be present. The `strict=True` schema rejected extra columns but not missing ones.
+  - **Pydantic:** `PydanticAdapter._create_field_definition` gives a non-required field the type `T | None` with no default. The key must be present and its value may be `None`. Before, a non-required field defaulted to `None`, so a record could leave out the key.
+  - **Docstrings:** a missing filter column of a Submission contract now fails the bundle's schema check, so it no longer reaches the target filters as a `KeyError`. That `KeyError` is removed from the Raises sections of:
+    - `SubmissionHandler`
+  - `SubmissionContractResource.validate_submission` and `SubmissionContractResource.submit`
+  - the three `CrossSubmitter` methods, which all go through `validate_submission`
+  - **`SubmissionHandler` methods:** the `__init__` docstring keeps the precondition that the bundle conforms to the contract's `tableschema`, which now implies that every filter column is present. It no longer spells out the filter columns separately.
+    - `_mask_target` and `unclaimed_rows` no longer list a `KeyError`.
+  - `get_target_data`, `extract_target_data`, `validate_target` and `validate_targets` list `KeyError` only for an unknown target name.
+  - These methods mask the bundle without validating it first. A missing filter column there means the caller broke the constructor's precondition, so it is deliberately left undocumented.
+  - **User docs:**
+  - `docs/contracts/schema.md`: every field is a column the data must contain, and `required` only decides whether its values may be empty.
+  - `docs/contracts/contract_types.md`: *Optional* in the Dimension field table means the values may be empty, not that the column may be left out.
+
+  ## Testing
+  - Updated tests that assumed the old mapping:
+  - The pandera converter tests now check `convert().required` and `.nullable` instead of the kwargs dict. They sit in a new class, `TestColumnPresenceAndNullability`.
+  - The four pydantic `test_optional_field_defaults_to_none` tests are now `test_optional_field_is_required_but_accepts_none`, which check `T | None` and `is_required()`.
+  - New behaviour tests:
+    - A missing optional column fails and names it (pandera integration).
+    - A missing optional key fails (pydantic integration).
+  - A bundle missing a non-required filter column fails `validate_bundle` with `SchemaValidationError`.
+  - `test_integration_dimension.py`: `_make_df` now adds an empty `color` column, since `DimensionSchema` declares `color`.
+  - Run in this session:
+  - Before the docs commit: `src/tests/contracts/schema/adapters` and `src/tests/handlers`, 333 passed; `mypy` on `pydantic_adapter.py`, no issues.
+  - After the last test edits: `src/tests/contracts/schema/adapters`, 205 passed.
+  - The author reports that the full test suite and `mypy` pass.
+
+  ## Notes for reviewer
+  - **This is a breaking change in behaviour.** Data or records that leave out a non-required column or key now fail validation. This affects:
+  - Dimension data without a `color` column, and probably without `description`.
+    - Provider bundles that leave out optional columns.
+  - Code that builds records from `TableSchema.to_pydantic_model` / `convert_schema_to_pydantic` without the optional keys.
+
+  Before release, check whether existing data or providers' bundles leave out optional columns. They would start failing on the client and, if the platform follows, on the platform as well.
+  - This aligns with Frictionless rather than deviating from it, so ADR 0002 needs no new entry.
+
+  <!-- described-head: 4cc8fac6c1f715dfb776ae7ef07ac5f8e9635014 -->
+
+
+
+## v0.45.0 (2026-12-16)
+
+### Features
+
+
+- **add SubmissionHandler.validate_bundle to validate a bundle without a resolver** ([`175bc0f`](https://github.com/sweet-cross/crosscontract/commit/175bc0f0b232d9c3dcd7c032f39efb70545fff9a))
+
+  ## Summary `SubmissionHandler.validate_submission` runs three steps: the bundle against the Submission Contract's own `tableschema`, its unclaimed rows, and each target against the contract it names. Steps 1 and 2 need only the bundle and the Submission Contract, but a caller could not run them on their own without rebuilding them. The CROSS backend wants exactly that at upload, so a bundle that can never be processed is refused at once, while the targets are validated later during processing. This PR adds `validate_bundle()` for steps 1 and 2. Resolves #174.
+
+  ## Changes
+  - **`SubmissionHandler.validate_bundle(lazy: bool = True) -> None`**: validates the bundle against the `tableschema` with no resolver and every stored-value check off (a Submission Contract declares no keys), then raises `UnclaimedRowsError` with the rows no target claims. The coerced frame of the schema step is discarded, as before, so targets are still extracted from the bundle as delivered.
+  - **`validate_submission`** now calls `validate_bundle(lazy)`, then `validate_targets(...)`. It raises the same exceptions at the same points. The one behaviour change: step 1 no longer receives the resolver and the `check_existing_*` / `check_dimension_granularity` flags, which had no effect on a Submission Contract.
+  - **`UnclaimedRowsError` is unchanged** and carries the raw rows. Grouping them (e.g. into filter-value combinations with a count, as the backend's `422` does) stays with the caller.
+  - **Docs:** ADR 0011 states that the bundle steps can run on their own, without a resolver. The glossary gets a new entry **Bundle validation** (`SubmissionHandler.validate_bundle`) for the first two steps, and
+  **Submission validation** points to it. The user guide section "Validating against a local submission contract" (`docs/submitter/index.md`) shows `validate_bundle()` for checking a bundle without a client or resolver.
+
+  ## Testing
+  - New `TestValidateBundle` in `src/tests/handlers/test_validate_submission.py`: a conforming bundle passes without a resolver; a schema violation raises `SchemaValidationError` and unclaimed rows are not checked; unclaimed rows raise `UnclaimedRowsError` carrying the rows; step 1 receives only `lazy`, for both values.
+  - `TestFlagForwarding` asserts that the flags reach step 3 unchanged and that step 1 receives only `lazy` (renamed `test_defaults_reach_step_three` and `test_explicit_flags_reach_step_three`).
+  - The two sequence tests of `validate_submission` for a failing bundle and for unclaimed rows now assert only what `validate_submission` decides: the targets are not reached. What step 1 and step 2 do themselves is covered by `TestValidateBundle`.
+  - `uv run pytest src/tests/handlers/test_validate_submission.py`: 15 passed. `ruff check` and `ruff format` clean on the changed files. The full test suite was not run.
+
+  ## Notes for reviewer
+  - **`KeyError` for a missing filter column is still possible and still documented.** A field that is not `required` may today be missing from the data entirely, contrary to Frictionless, so a bundle without such a filter column passes step 1 and `_mask_target` raises `KeyError`. The fix is at its cause, in the schema adapter, and comes in the next PR (#179). That PR also removes the `KeyError` entries from the docstrings.
+  **The two PRs are rolled out together.**
+  - **Deliberately not done**, though suggested in comments on #174: making filter columns `required` (that also forbids empty values, but a column one target filters on may legitimately be empty in rows of other targets), and having the library produce the backend's grouped `validation_errors` format (it would change `UnclaimedRowsError`'s public API for a format only the backend needs).
+  - **No separate check for unknown routing values:** ADR 0004 holds that the routing column's permitted values cannot be derived from the targets, because explicit `filters` replace the routing filter. Every row no target claims is an unclaimed row.
+
+  <!-- described-head: 3937e16bba850f4cb428a0407a9b6aa7f0d28aa9 -->
+
+
+
+## v0.44.1 (2026-12-16)
+
+### Bug fixes
+
+
+- **follow the platform's Page envelope and upload-time unclaimed-rows check** ([`d7faedf`](https://github.com/sweet-cross/crosscontract/commit/d7faedf4c3c471d70b393e4117d75be4c9f03eeb))
+
+  ## Summary The CROSS platform's latest release changes two things the client depends on. Every list endpoint now returns a `Page` envelope (`items`, `total`, `skip`, `limit`, `has_next`) instead of a bare array (sweet-cross/cross_back#697). A bundle with unclaimed rows is now refused at upload with a `422` named `BundleUnclaimedRowsError`, instead of failing in processing (sweet-cross/cross_back#699). Against the new platform, `client.contracts.get_list()` and `client.submissions.get_project_current_submissions()` fail. `client.contracts.overview()`, which `CrossReader` uses, silently returns a frame of the envelope's keys. The new `422` surfaces as `UnprocessableEntityError` rather than `ValidationError`. This branch brings `crossclient/` in line with both changes.
+
+  Closes #176.
+
+  ## Changes
+  - **One reader for list endpoints:** the new public method `CrossClient.get_items(endpoint, **kwargs) -> list[dict[str, Any]]` makes the GET request without `limit`, raises through `raise_from_response`, and returns the `Page`'s `items`. Without `limit`, the platform returns every entry in one `Page`, so `has_next` is ignored.
+  - **All five list readers use it:** `ContractService.get_list`, `ContractService.overview` (`GET /contract/metadata`), `SubmissionContractService.overview`, `list_submissions` and `get_project_current_submissions`. The two that already read `["items"]` moved too, so the pattern exists in one form only.
+  - **Unclaimed-rows upload error:** `NAME_ERROR_MAPPING` maps `BundleUnclaimedRowsError` to the client's `ValidationError`. Callers that catch `ValidationError` on upload keep working, and `to_list()` / `to_pandas()` return the routing-value entries with their `count`.
+  - **Submit docstrings name that error:** the `Raises:` sections of `CrossSubmitter.submit`, `SubmissionContractResource.submit` and `SubmissionContractService._upload_submission` now list the `ValidationError` the platform raises when it refuses a bundle at upload. With `validate=True`, such a bundle is caught locally before the upload.
+  - **`ProcessingError` loses `unclaimed_rows` and `unclaimed_total`:** the platform no longer sends them.
+  - **AGENTS.md:** the rule "List requests send no `limit`" now points to `CrossClient.get_items`.
+  - **Leaner crossclient tests:**
+    - Tests already covered elsewhere are cut.
+  - Each service method's error test keeps one status, since `test_exception_factory.py` tests the mapping from status to error.
+    - Tests of the same scenario are merged.
+  - Repeated setup is shared: `page()` moved to `src/tests/crossclient/conftest.py`, and the contract service tests gained `entry_response()` and `parquet_bytes()`.
+  - Across `test_crossclient.py`, `test_contracts_service.py` and `test_submission_service.py`, the case count goes from 104 to 83.
+
+  ## Testing
+  - New: `TestGetItems` in `test_crossclient.py`. It checks that a `Page`'s items are returned from one request, with `params` forwarded, no `limit`, and `has_next` ignored. It also checks that an error status raises the mapped error.
+  - `ContractService.get_list` / `overview` and `get_project_current_submissions` tests now mock the `Page` shape. The `overview` test asserts that the columns are the entries' fields.
+  - New: `test_422_maps_by_exception_name`, parametrized over `RequestValidationError` and `BundleUnclaimedRowsError`. It asserts the exact exception class and that `to_list()` returns the entries unchanged.
+  - Run in this session:
+  - `test_crossclient.py`, `test_contracts_service.py` and `test_submission_service.py`: 83 passed.
+    - `test_exception_factory.py` and `test_schemas.py`: 25 passed.
+    - `ruff check` and `ruff format` are clean on all changed files.
+  - The docstring change has no tests; it changes no code.
+  - The full test suite was not run.
+
+  ## Notes for reviewer
+  - **Removing the `ProcessingError` fields is breaking in effect,** although the title is deliberately not marked `!`. Code reading `error.unclaimed_rows` or `error.unclaimed_total` now gets an `AttributeError`. The server has stopped sending them, so they could only ever be `None`.
+  - **The client now requires the new platform release:** against a platform before cross_back#697, a response has no `items` key. Prod already runs the release (sweet-cross/cross_back#709).
+  - **`get_items` is new public API** on the root-exported `CrossClient`.
+  - **`SubmissionHandler.validate_bundle()`** and the matching `validation_errors` format for unclaimed rows are out of scope. They are tracked in #174.
+
+  <!-- described-head: bd50b2ec312955e06087cf367a1e6508029aea32 -->
+
+
+
+## v0.44.0 (2026-12-16)
+
+### Chores
+
+
+- **migrate agent instructions and align the context docs with the code** ([`a5ff47f`](https://github.com/sweet-cross/crosscontract/commit/a5ff47fc95c730ca43c97019ba6431ea596dff21))
+
+  ## Summary This branch moves the agent instructions to `AGENTS.md` and `.agents/rules/`, then works through a context audit of the ADRs, the glossary and the rule files. The ADRs and the glossary had drifted from the code: they contradicted it and each other, still described the package layout from before the `services/` move, said the same thing in several places, and had collected amendment notes instead of being rewritten. They now say what the code does, keep each fact in one place, and follow their formats. One small code change comes with it: `create_data_package`'s first parameter is renamed from `registry` to `reader`.
+
+  ## Changes
+  - **Agent instructions:** `CLAUDE.md` becomes `AGENTS.md`, on the current init-repo-for-agents template, with a `CLAUDE.md` that imports it. The rules move from `.claude/rules/` to `.agents/rules/`. The retired `.ai-context/_delete/` folder and `.github/copilot-instructions.md` are removed. A new "Where to look" bullet points to the Frictionless JSON Schemas in `.ai-context/additional_info/`.
+  - **Contradictions with the code resolved**, the code being right each time:
+    - The primary key is always checked within the data.
+    - The submitter's key-flag defaults.
+  - The submission flow: `submit` works, the handler runs the Submission validation, and unclaimed rows raise.
+  - The metadata models are narrowed subclasses of the Frictionless mirror, and the class is `Source`.
+  - The bundle readers read the first sheet when there is no `excel_processor`.
+    - An "other" entry is required per sibling group, not per level.
+    - A Submission contract belongs to a project.
+  - The rule files now apply `-> None` and test classes to new or changed tests only, and polyfactory stays opt-in.
+  - **One home per fact:** primary-key semantics and Derivation live in ADR 0006. Submission validation, its flag defaults and unclaimed rows live in ADR 0011. The import graph is in `AGENTS.md`, and root exports are in ADR 0013. Everywhere else points to them. Import order and builtin generics leave `python.md`, because ruff's `I` and `UP` rules enforce them.
+  - **ADRs rewritten in place against the current package layout** (`contracts/`, `handlers/`, `crossclient/`, `services/`). The "Superseded in part" and "Amended" notes are folded into the text, and ADR 0013's "older ADRs keep the old paths" is removed.
+  - **ADR format:**
+  - Every ADR has a `Date:` line and has lost its history, status, rollout steps and mechanics.
+    - ADRs 0004–0006 shrink from 126–169 lines to 73–79.
+    - ADR 0006's Check description amendment becomes the new ADR 0015.
+    - In all, the ADRs go from 1,231 to 701 lines.
+  - **Glossary format:**
+    - New terms: **Bundle**, **Replace key** and **Excel layout**.
+    - Removed: the Relationships and Example dialogue sections.
+  - Definitions are at most two sentences, with `_Code_` lines and ADR pointers.
+  - Rows claimed by more than one target are now listed under Flagged ambiguities.
+    - It shrinks from 491 to 339 lines.
+  - **Breaking:** `create_data_package(registry=...)` is now `create_data_package(reader=...)`.
+    - The tests and the example in `docs/release/index.md` are updated.
+  - `main_dev.py` now builds a `CrossReader` and passes `reader=`. Before this change it would have raised `TypeError`.
+  - The private helpers in `services/package_creator/_resolve_resource.py` (`fetch_data`, `collect_referenced_resources`, `resolve_resources`) rename their parameter to `reader` too. All their callers pass it positionally.
+
+  ## Testing
+  - `uv run pytest` on `test_create_data_package.py` and `test_resolve_resource.py` in `src/tests/services/package_creator/`: 46 passed after the helper rename. `ruff check` and `ruff format` are clean on the three files changed in the last commit.
+  - The author reported the full test suite and mypy as green after the `create_data_package` rename. Neither has been re-run since the helper rename. The rest of the branch changes documentation only.
+
+  ## Notes for reviewer
+  - **The squash title must keep its `!`.** The parameter rename breaks anyone passing `registry=` by keyword.
+  - **The ADR rewrites delete text on purpose.** Plans and open questions that are not decisions were dropped:
+    - ADR 0003's intended end state of accepting a `CrossClient`.
+    - ADR 0013's deprecation warning for `CrossRegistry` (#132).
+    - ADR 0014's question about extracting from the coerced bundle (#152).
+  - The glossary's "General: deprecate or keep is undecided", which ADR 0008 already settles.
+
+  If any of these should still be tracked, it belongs in an issue.
+  - **Not addressed here:**
+  - `docs/contracts/metadata.md` still documents and imports `DataSource`, which is now `Source`.
+    - The filenames of ADRs 0007 and 0010 still carry their old titles.
+  - `python.md`'s "imports use `from crosscontract import ...`" seems to contradict AGENTS.md's rule that code inside the package never imports from the root.
+
+  <!-- described-head: 68788ba0f6d138e441d3f55f3cfd2f3f9da9c02b -->
+
+
+
 ## v0.43.0 (2026-12-02)
 
 ### Features

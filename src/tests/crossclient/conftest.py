@@ -13,6 +13,17 @@ USERNAME = "testuser"
 PASSWORD = "secretpassword"
 
 
+def page(items: list[dict], has_next: bool = False) -> dict:
+    """Wrap items in the server's `Page` envelope, as returned without `limit`."""
+    return {
+        "items": items,
+        "total": len(items),
+        "skip": 0,
+        "limit": None,
+        "has_next": has_next,
+    }
+
+
 @pytest.fixture
 def base_url():
     return BASE_URL

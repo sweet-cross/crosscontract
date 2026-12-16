@@ -30,7 +30,8 @@ class SubmissionHandler:
 
     `validate_submission` runs the full check of a delivered bundle: the bundle
     itself, its unclaimed rows, and every target, stopping at the first step
-    that fails.
+    that fails. `validate_bundle` runs the first two steps on their own,
+    without a resolver.
 
     A target's contract arrives from the caller, either handed over directly or
     through a `ContractResolver`; the handler never constructs one. With a
@@ -53,8 +54,7 @@ class SubmissionHandler:
             contract (SubmissionContract): The contract describing the bundle and
                 how it is split into targets.
             bundle (pd.DataFrame): The submitted data, conforming to the
-                contract's `tableschema`. Every column named by a target's
-                `filters` must be present.
+                contract's `tableschema`.
         """
         self.contract = contract
         self.bundle = bundle.copy()
@@ -71,10 +71,6 @@ class SubmissionHandler:
 
         Returns:
             pd.Series: A boolean mask over the bundle's index.
-
-        Raises:
-            KeyError: If a column named by the target's `filters` is absent from
-                the bundle.
         """
         mask = pd.Series(True, index=self.bundle.index)
         for column, value in target.filters.items():
@@ -93,8 +89,7 @@ class SubmissionHandler:
                 after applying the target's transformation profile and transformations.
 
         Raises:
-            KeyError: If no target with the given name exists, or if a column
-                named by the target's `filters` is absent from the bundle.
+            KeyError: If no target with the given name exists.
         """
         df = self.extract_target_data(target_name)
         df = self.transform_target_data(df, target_name)
@@ -110,8 +105,7 @@ class SubmissionHandler:
             pd.DataFrame: A DataFrame containing the rows claimed by the target.
 
         Raises:
-            KeyError: If no target with the given name exists, or if a column
-                named by the target's `filters` is absent from the bundle.
+            KeyError: If no target with the given name exists.
         """
         target = self.contract.extraction.get_target(target_name)
         return self.bundle[self._mask_target(target)]
@@ -167,10 +161,6 @@ class SubmissionHandler:
         Returns:
             pd.DataFrame: The unclaimed rows, keeping their index labels. Empty
                 when every row is claimed.
-
-        Raises:
-            KeyError: If a column named by any target's `filters` is absent from
-                the bundle.
         """
 
         claimed = pd.Series(False, index=self.bundle.index)
@@ -233,8 +223,7 @@ class SubmissionHandler:
                 contract cannot be resolved, if the provided contract's name
                 does not match the target's contract, or if the check flags are
                 set but no resolver is provided.
-            KeyError: If no target with the given name exists, or if a column
-                named by the target's `filters` is absent from the bundle.
+            KeyError: If no target with the given name exists.
             SchemaValidationError: If the target's data fails schema validation
                 against the contract.
         """
@@ -325,8 +314,7 @@ class SubmissionHandler:
                 one entry per failing target.
             ValueError: If a target's contract cannot be resolved. Raised for the
                 first target that hits it, rather than collected.
-            KeyError: If a named target does not exist, or if a column named by a
-                target's `filters` is absent from the bundle.
+            KeyError: If a named target does not exist.
         """
         targets = (
             targets
@@ -353,6 +341,48 @@ class SubmissionHandler:
             raise TargetValidationError(errors)
         return validated_data
 
+    def validate_bundle(self, lazy: bool = True) -> None:
+        """Validate the bundle itself: its schema, then its unclaimed rows.
+
+        Runs the first two steps of `validate_submission` on their own:
+
+        1. the bundle against the submission contract's own `tableschema`,
+        2. the bundle for rows that no target claims,
+
+        stopping at the first failure. Needs no resolver, as nothing is
+        compared against stored values. The targets are not validated; use
+        `validate_targets` or `validate_submission` for that.
+
+        Args:
+            lazy (bool): If True, collect all of step 1's validation errors and
+                raise them together. If False, raise the first error
+                encountered. Defaults to True.
+
+        Raises:
+            SchemaValidationError: Step 1. The bundle does not satisfy the
+                submission contract's own schema. Unclaimed rows are not
+                checked.
+            UnclaimedRowsError: Step 2. The bundle holds rows no target claims,
+                which extraction would silently drop. Carries the rows.
+
+        Examples:
+            ```python
+            handler = SubmissionHandler(contract, bundle)
+            try:
+                handler.validate_bundle()
+            except UnclaimedRowsError as e:
+                print(e.to_pandas())  # the rows no target claims
+            ```
+        """
+        # the coerced frame is discarded: targets are extracted from the bundle
+        # as delivered, since a coerced value could change which target claims
+        # a row
+        self.contract.validate_data(self.bundle, lazy=lazy)
+
+        unclaimed_rows = self.unclaimed_rows()
+        if not unclaimed_rows.empty:
+            raise UnclaimedRowsError(unclaimed_rows)
+
     def validate_submission(
         self,
         resolver: ContractResolver,
@@ -369,8 +399,9 @@ class SubmissionHandler:
         2. the bundle for rows that no target claims,
         3. each target's extracted data against the contract it names.
 
-        Step 3 reads the contracts the targets name, and the values already
-        stored under them, through `resolver`.
+        Steps 1 and 2 are `validate_bundle`. Step 3 reads the contracts the
+        targets name, and the values already stored under them, through
+        `resolver`.
 
         By default the stored primary keys are not checked, because a
         submission replaces the rows stored under its `replace_key`. Duplicated
@@ -426,26 +457,12 @@ class SubmissionHandler:
                 supply, or the granularity check meets a referenced dimension
                 the resolver cannot supply. Raised as is, not collected into a
                 `TargetValidationError`.
-            KeyError: A column named by a target's `filters` is absent from the
-                bundle and its field is not `required`.
             CrossClientError: With a resolver that reads from the CROSS
                 platform, a read failed. A contract or its stored data being
                 unreadable surfaces here rather than as a validation failure.
         """
-        # validate the full bundle
-        _ = self.contract.validate_data(
-            self.bundle,
-            resolver=resolver,
-            check_existing_primary_key=check_existing_primary_key,
-            check_existing_foreign_key=check_existing_foreign_key,
-            check_dimension_granularity=check_dimension_granularity,
-            lazy=lazy,
-        )
-
-        # check whether there are unclaimed rows
-        unclaimed_rows = self.unclaimed_rows()
-        if not unclaimed_rows.empty:
-            raise UnclaimedRowsError(unclaimed_rows)
+        # steps 1 and 2
+        self.validate_bundle(lazy=lazy)
 
         # validate each target
         return self.validate_targets(

@@ -34,7 +34,9 @@ Tests follow the code and docstring conventions in `python.md`, except:
 
 Structure and mocking:
 
-- Group tests in classes (`class TestX:`) by the unit or behavior under test.
+- Group tests in classes (`class TestX:`) by the unit or behavior under test. Some
+  existing modules have module-level tests; put new tests in classes, and don't move
+  others just to comply.
 - Use `pytest.mark.parametrize` for related cases instead of duplicated test
   functions; cover the cases the code treats differently, not every possible input.
 - Share setup through reusable fixtures where it pays off. Fixtures that create data
@@ -52,4 +54,7 @@ Where tests go and what they assert:
   that a query actually filters rows) belongs in an integration test, not in a test
   where that system is mocked.
 - Mock HTTP calls to the CROSS platform with `respx`. Where hand-built test data gets
-  repetitive, offer the user to use `polyfactory`; don't introduce it unasked.
+  repetitive, offer the user to use `polyfactory` (already a dev dependency); don't use
+  it unasked.
+
+<!-- init-repo-for-agents template: 969d8ee -->

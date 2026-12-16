@@ -232,13 +232,15 @@ class CrossSubmitter:
                 `validate=True`.
             ValueError: A target names a contract that cannot be read. Only
                 with `validate=True`.
-            KeyError: A column named by a target's `filters` is absent from the
-                bundle. Only with `validate=True`.
             pyarrow.ArrowException: The bundle cannot be written as parquet,
                 e.g. `ArrowTypeError` or `ArrowInvalid` for a column mixing
                 strings and integers. With `validate=True` this is raised
                 before anything is uploaded; cast the column to one type
                 before submitting.
+            ValidationError: The platform refused the bundle at upload, e.g.
+                because rows are claimed by no target; `to_list()` gives the
+                refused routing values with their row counts. With
+                `validate=True` such a bundle is caught before the upload.
             CrossClientError: A request to the platform failed, e.g.
                 `ResourceNotFoundError` if no submission contract is stored
                 under `name`, or `PermissionDeniedError` if the caller may not
@@ -403,8 +405,6 @@ class CrossSubmitter:
             TargetValidationError: At least one target's data failed, holding
                 one entry per failing target.
             ValueError: A target names a contract that cannot be read.
-            KeyError: A column named by a target's `filters` is absent from the
-                bundle.
             pyarrow.ArrowException: The bundle cannot be written as parquet,
                 e.g. `ArrowTypeError` or `ArrowInvalid` for a column mixing
                 strings and integers.
@@ -459,8 +459,6 @@ class CrossSubmitter:
                 contract's own schema.
             UnclaimedRowsError: The bundle holds rows no target claims.
             TargetValidationError: At least one target's data failed.
-            KeyError: A column named by a target's `filters` is absent from the
-                bundle.
             pyarrow.ArrowException: The bundle cannot be written as parquet,
                 e.g. `ArrowTypeError` or `ArrowInvalid` for a column mixing
                 strings and integers.

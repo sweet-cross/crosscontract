@@ -8,7 +8,7 @@ from ._resolve_resource import resolve_resources
 
 
 def create_data_package(
-    registry: CrossReader,
+    reader: CrossReader,
     release_spec: Path | CrossDataPackageReleaseSpec | str,
     fn_out: Path | str,
     resolve_references: bool = True,
@@ -17,7 +17,7 @@ def create_data_package(
     file.
 
     Args:
-        registry (CrossReader): The reader to fetch the data from.
+        reader (CrossReader): The reader to fetch the data from.
         release_spec (Path | CrossDataPackageReleaseSpec | str): The release
             specification as a `CrossDataPackageReleaseSpec` instance or a path
             to a YAML/JSON file containing the release specification.
@@ -34,7 +34,7 @@ def create_data_package(
 
     # get the data for each resource according to the release specification
     my_resources = resolve_resources(
-        registry, release_spec, resolve_references=resolve_references
+        reader, release_spec, resolve_references=resolve_references
     )
 
     # dump files and create the package descriptor

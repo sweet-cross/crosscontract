@@ -1,106 +1,62 @@
 # Fact data is reported at one granularity per group
 
-Within one group of otherwise-identical rows, the dimension members a fact table reports
-must form an antichain: no member present may be a proper ancestor of another member
-present. A group is the row's primary key minus the dimension column being judged. The
-rule is enforced by `HasNoDescendantInGroup`, derived per referencing column from a parent
-map the caller supplies.
+Date: 2026-09-10
 
-[ADR 0001](0001-dimensions-are-strict-trees.md) gives the **Sum invariant** for a
-dimension's own table. This is its fact-side half: a valid dimension does not stop a
-ValueVariable from reporting `(A, 2030, ch, 100)` alongside `(A, 2030, ch_ag, 30)`, and
-summing the region column then counts the 30 twice. The dimension is still correct; the
-data is not.
+Within one group of otherwise identical rows, the **Members** a fact table reports for a
+**Dimension** must form an antichain: no member present may be a proper ancestor of
+another present. A group is the row's primary key minus the dimension column being
+judged.
 
-This replaces cleanup with prevention: `admin_tasks/delete_hierachy_duplicates.py` in the
-sibling `cross_back` repository exists to find and delete such rows after the fact.
+ADR 0001 gives the **Sum invariant** for a dimension's own table. This is its fact-side
+half: a valid dimension does not stop a **ValueVariable** from reporting `(A, 2030, ch,
+100)` beside `(A, 2030, ch_ag, 30)`, and summing the region then counts the 30 twice. The
+rule prevents such rows instead of cleaning them up afterwards.
 
-## Why an antichain and not "one level"
+## Why an antichain and not one level
 
-`ch` at level 0 beside `de_bavaria` at level 1 in the same group is legal and normal —
-different branches, reported at whatever granularity each was measured. Requiring a single
-level would reject it while catching nothing extra: two members on different branches
-cannot double-count each other, whatever their levels. Only ancestry within a branch is a
-defect, and ancestry is what the rule names.
+`ch` at level 0 beside `de_bavaria` at level 1 in one group is normal: different
+branches, each reported at the granularity it was measured at. Members on different
+branches cannot double-count each other; only ancestry within a branch is a defect.
 
 ## Why the group and not the whole column
 
-Scenario A reporting at `ch` while scenario B reports at `ch_ag` and `ch_other` is legal.
-Each group sums correctly on its own, and rolling both up to level 0 draws on different
-rows. A column-wide rule would reject that, and it is a normal shape: two models are
-alternative estimates of the same quantity, never additive parts of one, so one model
-reporting a country total while another reports its regions is not double-counting
-anything.
-
-This is the point most likely to be re-litigated, which is why the counter-example is
-recorded here rather than only in the PRD.
+Scenario A reporting `ch` while scenario B reports `ch_ag` and `ch_other` is legal: each
+group sums correctly on its own. Two models are alternative estimates of one quantity,
+never additive parts of it, so a column-wide rule would reject a normal shape. This is
+the point most likely to be argued again.
 
 ## Why the group is the primary key minus the dimension column
 
-Because [ADR 0008](0008-a-value-variable-is-keys-plus-measures.md) makes every field
-outside a ValueVariable's primary key `integer` or `number`. A dimension foreign key is a
-string column, so it cannot fall out of the key, and neither can any other non-numeric
-axis. The key is therefore the full set of columns that distinguish rows, and removing the
-judged column from it leaves exactly the rows that ought to be comparable.
+ADR 0008 makes every field outside a ValueVariable's key numeric, so a dimension column,
+or any other non-numeric axis, is always in the key. Removing the judged column leaves
+exactly the rows that ought to be comparable.
 
-**The reasoning this replaces, because it is wrong and will otherwise be re-derived:** that
-a distinguishing column missing from the key produces duplicate primary keys, which the
-primary key check owns — the argument ADR 0008 uses for a different purpose. It holds only
-when the missing column is the *sole* differentiator. Two rows differing in both an unkeyed
-attribute and the dimension column have distinct primary keys, so the primary key check
-says nothing, yet they collapse into one group here and legitimate data is rejected.
-
-That is why derivation is restricted to a `ValueVariableSchema`. A `General` contract may
-carry an unkeyed string attribute, so its group cannot be trusted, and it gets no
-granularity check at all.
+The tempting alternative, trusting a key that may miss a distinguishing column because
+the primary-key check would catch it, is wrong here: two rows differing in an unkeyed
+attribute *and* the dimension column have distinct keys, so nothing fires, yet they
+collapse into one group and legitimate data is rejected. That is why only a
+ValueVariable gets this check; a **General** contract may carry unkeyed attributes.
 
 ## Why the aggregate row is reported
 
-`ch` fails because `ch_ag` is present, not the other way round. The aggregate is the row a
-submitter has to act on: remove it, or move the detail into it. Reporting the detail row
-would send them after data that is very likely correct. ADR 0001's mandatory
-`<parent_id>_other` member is what makes the remedy always available — a partial
-sub-level split can always be completed rather than abandoned.
+`ch` fails because `ch_ag` is present, not the reverse. The aggregate is the row the
+submitter has to act on: remove it, or complete the detail beneath it. ADR 0001's
+`<parent_id>_other` member makes completing a partial split always possible.
 
 ## Consequences
 
-- **This is a behaviour change for submitters, not only an addition.** Anyone reporting an
-  aggregate alongside partial sub-level detail starts being rejected. The
-  `can_delete=False` cases in the `cross_back` script are exactly those rows. The remedy is
-  always available (above), but it will still break a pipeline the day it reaches that
-  pipeline.
-- **The default differs by entry point, on purpose.** `check_dimension_granularity`
-  defaults `False` on `BaseContract.validate_data` and
-  `ContractResource.validate_dataframe`, and `add_data` does not set it, so an existing
-  uploader opts in when ready. `CrossSubmitter.validate_submission` defaults it `True`,
-  beside the two key flags that are already `True` there: a submission is the strictest
-  gate in the system, and `submit()` still raises `NotImplementedError`, so there is no
-  installed base to break. This asymmetry is the grace period, and it is why no warn mode
-  was built. Do not align the two defaults without deciding this again.
-- **The check is in-frame only.** It compares the rows under validation against each other
-  and reads nothing the contract already stores. A violation split across two uploads —
-  the aggregate stored, the detail arriving now — is not caught. Closing that costs a wide
-  read (the contract's own group columns and member over every stored row, not a small
-  dimension table) and needs a second failure message, because "remove the aggregate row"
-  names a row that is not in the frame.
-- **The client-side result is advisory** ([ADR 0005](0005-one-contract-resolver-supplies-definitions-and-values.md)).
-  A resolver reads through whatever the caller's permissions allow, and the platform
-  re-validates on ingest. The guarantee lives in `cross_back`; this delivers early,
-  actionable feedback.
-- **Existing violations already on the platform are not addressed.** The `cross_back`
-  script remains the tool for those and should be run before the check is enforced widely.
-- **A flat `FlexibleDimension` is never checked.** The type test is `DimensionSchema`, not
-  `BaseDimensionSchema`, which also matches `FlexibleDimensionSchema`. `dim_model` and
-  `dim_scenario` are flat and referenced by nearly every ValueVariable, so the looser test
-  would derive a check on almost every contract in the model. Note
-  `ContractResource.is_dimension` uses the looser test for its own purposes.
-- **The adapter trusts the caller's column list.** `_derive_checks` takes a mapping from
-  column to parent map and builds one check per entry, refusing only a column the schema
-  does not declare. Which references are hierarchical is decided in
-  `BaseContract.validate_data`, which is the first caller to use both members of the
-  **Contract resolver** in one operation — `resolve` to learn a reference is a dimension,
-  `get_data` to read it. A caller reaching `to_pandera_schema` directly gets no such
-  filtering.
-- **A malformed parent map terminates rather than hangs.** The walk carries a `seen` set,
-  so a cycle a resolver hands over stops at the repeat instead of looping, and a member
-  never lands in its own ancestor chain.
+- **A behaviour change for submitters.** Anyone reporting an aggregate beside partial
+  detail is rejected from then on.
+- **The default differs by entry point, on purpose.** The check is off by default on a
+  **Contract**'s data validation and the client's, so an existing uploader opts in when
+  ready, and on by default for a **Submission validation**, which is the strictest gate
+  and had no installed base. This is the grace period, and why there is no warn mode. Do
+  not align the defaults without deciding this again.
+- **The check sees the rows under validation only.** A violation split across two
+  uploads, the aggregate stored and the detail arriving now, is not caught: that would
+  cost a wide read of stored rows and a second kind of message.
+- **The client-side result is advisory** (ADR 0005); the platform re-validates on
+  ingest.
+- **A flat Dimension is never checked.** A **FlexibleDimension** has no hierarchy, and
+  most ValueVariables reference one, so a looser type test would derive a useless check
+  on almost every contract.

@@ -45,24 +45,19 @@ class TestValidateSubmissionSequence:
             SubmissionHandler(contract, full_bundle).validate_submission()
 
     def test_a_failing_bundle_stops_before_the_targets(self, contract, resolver):
-        """Step 1 fails, so neither step 2 nor step 3 is attempted."""
+        """Step 1 fails, so step 3 is not attempted."""
         handler = SubmissionHandler(contract, bundle((None, "CH", 2020, 1.0)))
-        with (
-            patch.object(SubmissionHandler, "unclaimed_rows") as unclaimed_rows,
-            patch.object(SubmissionHandler, "validate_targets") as validate_targets,
-        ):
+        with patch.object(SubmissionHandler, "validate_targets") as validate_targets:
             with pytest.raises(SchemaValidationError):
                 handler.validate_submission(resolver)
-        unclaimed_rows.assert_not_called()
         validate_targets.assert_not_called()
 
     def test_unclaimed_rows_stop_before_the_targets(self, contract, resolver):
-        """Step 2 fails, carrying the rows, and step 3 is never attempted."""
+        """Step 2 fails, so step 3 is not attempted."""
         df = bundle(("a", "CH", 2020, 1.0), ("b", "DE", 2020, 2.0))
         with patch.object(SubmissionHandler, "validate_targets") as validate_targets:
-            with pytest.raises(UnclaimedRowsError) as exc_info:
+            with pytest.raises(UnclaimedRowsError):
                 SubmissionHandler(contract, df).validate_submission(resolver)
-        pd.testing.assert_frame_equal(exc_info.value.unclaimed_rows, df.iloc[[1]])
         validate_targets.assert_not_called()
 
     def test_failing_target_data_is_collected_per_target(
@@ -86,8 +81,47 @@ class TestValidateSubmissionSequence:
         assert "t_year" in str(exc_info.value)
 
 
+class TestValidateBundle:
+    """Steps 1 and 2 on their own, without a resolver."""
+
+    def test_a_conforming_bundle_passes(self, contract, full_bundle) -> None:
+        """No resolver is needed."""
+        SubmissionHandler(contract, full_bundle).validate_bundle()
+
+    def test_a_schema_violation_stops_before_the_unclaimed_rows(self, contract) -> None:
+        """Step 1 fails, so step 2 is not attempted."""
+        handler = SubmissionHandler(contract, bundle((None, "CH", 2020, 1.0)))
+        with patch.object(SubmissionHandler, "unclaimed_rows") as unclaimed_rows:
+            with pytest.raises(SchemaValidationError):
+                handler.validate_bundle()
+        unclaimed_rows.assert_not_called()
+
+    def test_a_missing_optional_filter_column_fails_the_schema_step(
+        self, contract, full_bundle
+    ) -> None:
+        """`year` filters `t_year` but is not required: leaving it out fails step
+        1 rather than reaching the filters as a `KeyError`."""
+        handler = SubmissionHandler(contract, full_bundle.drop(columns="year"))
+        with pytest.raises(SchemaValidationError):
+            handler.validate_bundle()
+
+    def test_unclaimed_rows_raise_with_the_rows(self, contract) -> None:
+        """Step 2 fails, carrying the rows no target claims."""
+        df = bundle(("a", "CH", 2020, 1.0), ("b", "DE", 2020, 2.0))
+        with pytest.raises(UnclaimedRowsError) as exc_info:
+            SubmissionHandler(contract, df).validate_bundle()
+        pd.testing.assert_frame_equal(exc_info.value.unclaimed_rows, df.iloc[[1]])
+
+    @pytest.mark.parametrize("lazy", [True, False])
+    def test_step_one_gets_only_lazy(self, contract, full_bundle, lazy: bool) -> None:
+        """No resolver and no stored-value check reach the schema step."""
+        with patch.object(SubmissionContract, "validate_data") as validate_data:
+            SubmissionHandler(contract, full_bundle).validate_bundle(lazy=lazy)
+        assert validate_data.call_args.kwargs == {"lazy": lazy}
+
+
 class TestFlagForwarding:
-    """The three flags reach both step 1 and step 3, unchanged."""
+    """The flags reach step 3 unchanged; step 1 gets only `lazy`."""
 
     @pytest.fixture
     def steps(self):
@@ -100,7 +134,9 @@ class TestFlagForwarding:
         ):
             yield validate_data, validate_targets
 
-    def test_defaults_reach_both_steps(self, contract, full_bundle, resolver, steps):
+    def test_defaults_reach_step_three(
+        self, contract, full_bundle, resolver, steps
+    ) -> None:
         """Only the stored primary keys are left unchecked by default."""
         validate_data, validate_targets = steps
         SubmissionHandler(contract, full_bundle).validate_submission(resolver)
@@ -111,12 +147,12 @@ class TestFlagForwarding:
             "check_dimension_granularity": True,
             "lazy": True,
         }
-        assert validate_data.call_args.kwargs == expected
+        assert validate_data.call_args.kwargs == {"lazy": True}
         assert validate_targets.call_args.kwargs == expected
 
-    def test_explicit_flags_reach_both_steps(
+    def test_explicit_flags_reach_step_three(
         self, contract, full_bundle, resolver, steps
-    ):
+    ) -> None:
         validate_data, validate_targets = steps
         SubmissionHandler(contract, full_bundle).validate_submission(
             resolver,
@@ -132,7 +168,7 @@ class TestFlagForwarding:
             "check_dimension_granularity": False,
             "lazy": False,
         }
-        assert validate_data.call_args.kwargs == expected
+        assert validate_data.call_args.kwargs == {"lazy": False}
         assert validate_targets.call_args.kwargs == expected
 
     def test_the_bundle_reaches_step_one_unchanged(

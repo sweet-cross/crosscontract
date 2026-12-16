@@ -1,491 +1,348 @@
 # CrossContract
 
-The shared language of the `crosscontract` package: data **Contracts** that describe
-tabular datasets for the CROSS data platform, and the layers that read data under them
-and submit it.
-This file is a glossary, not a spec — it defines what terms mean, not how they are
-implemented.
+The shared language of the `crosscontract` package: data **Contracts** describing tabular
+datasets on the CROSS data platform, and the layers that read and submit data under them.
 
 ## Language
 
 ### The contract
 
 **Contract**:
-A formal, documented agreement describing a tabular dataset — a blueprint shared between
-a **Data provider** and a **Data consumer**. It is **Metadata** + **Schema**, and
-carries no data itself. Every contract has a **contract type** (**ValueVariable**,
-**Dimension**, **FlexibleDimension**, **Submission**, or **General**).
+A formal agreement describing a tabular dataset, shared between a **Data provider** and a
+**Data consumer**: **Metadata** plus **Schema**, carrying no data itself. Each has exactly
+one **Contract type**.
 _Avoid_: spec, model, definition (when meaning the whole Contract)
 
 **Metadata**:
-The descriptive and operational half of a **Contract** — title, description, tags,
-ownership, versioning. For CROSS contracts the entries are fixed by the CROSS team;
-custom contracts may define their own set.
+The descriptive and operational half of a **Contract**: title, description, tags,
+ownership, provenance and licensing. For CROSS contracts the CROSS team fixes the
+entries; see ADR 0002.
 
 **Schema**:
-The structural half of a **Contract** — field names, data types, mandatory/optional,
-constraints, and the primary/foreign keys. *Is* a Frictionless Table Schema, more
-strictly defined (typed **table types**, mandatory fields, dimension invariants) and
-slightly extended (**Field descriptors**). Describes logical content only, independent of
-file format. The correspondence is tight at this level only — a **Contract** above it is
-*not* a Frictionless Data Resource, which would bind to a physical file.
+The structural half of a **Contract**: field names, types, constraints and keys,
+describing logical content independent of file format. It is a Frictionless Table Schema,
+more strictly defined and extended with **Field descriptors**.
 
-**BaseContract** vs **CrossContract**:
-A **BaseContract** is the minimal contract (name + schema) for use *outside* the CROSS
-platform — bilateral exchange or another platform. A **CrossContract** is the full
-CROSS-platform contract, adding the CROSS metadata. "Contract" unqualified means the
-concept; reach for these names only when the platform boundary matters.
+**BaseContract**:
+The minimal **Contract**, a name plus a **Schema**, for use outside the CROSS platform.
+Name it only when the platform boundary matters; "Contract" unqualified means the concept.
+_Code_: `BaseContract`
+
+**CrossContract**:
+The full CROSS-platform **Contract**: a **BaseContract** plus the CROSS **Metadata**.
+_Code_: `CrossContract`
 
 **Field descriptor**:
-Extra semantic information attached to a **Schema** field beyond its type and
-constraints — e.g. unit information — enriching the Frictionless standard.
+Semantic information attached to a **Schema** field beyond its type and constraints, such
+as its unit.
 
 **Contract type**:
-The kind of a **Contract** — what the contract is *for*: **ValueVariable**,
-**Dimension**, **FlexibleDimension**, **Submission**, or **General**. It selects, but is
-not the same thing as, the **Table type** that shapes the contract's **Schema**.
+What a **Contract** is for: **ValueVariable**, **Dimension**, **FlexibleDimension**,
+**Submission** or **General**. It selects the **Table type** but is not the same thing.
 
 **Table type**:
-The kind of a **Schema** — which structural template the **Schema** follows. Each
-**Contract type** maps to exactly one table type, but several contract types may share
-one: there are five contract types and four table types, and **Submission** maps onto
-the **General** table type because a submission bundle needs its own contract type but
-not its own schema. The two are therefore never the same thing, even where they share a
-name.
+The structural template a **Schema** follows. Each **Contract type** maps to one table
+type, but not one-to-one: **Submission** maps onto the **General** table type.
 
 ### The platform and its access layers
 
 **CROSS platform**:
-The central server that stores **Contracts** and their data, and validates submitted
-data against its contract.
+The central server that stores **Contracts** and their data, and validates submitted data
+against its contract.
 _Avoid_: server, backend, API (when meaning the platform as a whole)
 
-**Reader**:
-The consumer-facing, **read-only** access layer: name a **Contract** and get a
-**Variable** back with its **Dimensions** resolved, labelled, and ready to aggregate.
-`CrossReader` in code.
-_Avoid_: Registry (the former name; `CrossRegistry` remains as a subclass of `CrossReader`)
-
 **Client**:
-The lower-level access layer to the **CROSS platform**, offering every operation the
-platform does, including managing **Contracts**. The **Reader** and the **Submitter**
-stand on it. `CrossClient` in code.
+The lower-level access layer to the **CROSS platform**, offering every platform operation,
+including managing **Contracts**. The **Reader** and the **Submitter** stand on it.
+_Code_: `CrossClient`
+
+**Reader**:
+The **Data consumer**'s read-only access layer: name a **Contract** and get its
+**Variable** back, with its **Dimensions** resolved, labelled and ready to aggregate.
+_Avoid_: Registry
+_Code_: `CrossReader`
 
 **Submitter**:
-The provider-facing access layer, and the mirror of the **Reader** on the write side:
-name a **Submission contract** stored on the platform and hand it a delivered bundle,
-and it runs the **Submission validation** or submits the bundle, then follows the
-submission while the platform processes it. Unlike every other `Submission*` term, it is
-connected to the platform by definition. `CrossSubmitter` in code.
-_Avoid_: submission client (the word **Client** names the layer beneath it), uploader,
-ingest client
+The **Data provider**'s access layer and the write-side mirror of the **Reader**: name a
+stored **Submission contract** and hand it a **Bundle** to validate or submit. Unlike
+every other `Submission*` term, it is connected to the platform; see ADR 0007.
+_Avoid_: submission client (**Client** names the layer beneath), uploader, ingest client
+_Code_: `CrossSubmitter`
 
 **Project**:
-The owner of submitted data on the **CROSS platform**. A caller acts *on behalf of* one
-project when writing or deleting data — named explicitly, or inferred by the platform
-when the caller belongs to exactly one. Reads are not narrowed this way: they span every
-project the caller may read. A **Contract** itself belongs to no project; only the rows
-stored under it do.
+The owner of submitted data on the **CROSS platform**: a caller writes or deletes data on
+behalf of one project, while reads span every project it may read. A **Contract** belongs
+to no project, except a **Submission contract**, owned by the project that submits
+through it.
 _Avoid_: workspace, tenant, organisation, group
 
 ### Validation
 
-Three checks, distinguished by what must be fetched from outside the **Contract**:
-nothing, other **Contracts**' definitions, or the values already stored.
-
 **Well-formedness**:
-A **Schema** satisfying its own structural rules — field types, mandatory fields,
-dimension invariants, key definitions. Established when a **Contract** is loaded and
-needs nothing beyond the contract itself.
+A **Schema** satisfying its own structural rules (field types, mandatory fields, dimension
+invariants, key definitions), established when a **Contract** is loaded and needing
+nothing beyond it.
 _Avoid_: validation (unqualified), schema check
 
 **Reference validation**:
-A **Contract** checked against the **Contracts** it names — they exist, and the
-referenced fields line up. Definition against definition; no data is read. Needs a
-**Contract resolver**. For a **Submission contract**, the **Contracts** it names are those
+A **Contract** checked against the **Contracts** it names: they exist, and the referenced
+fields line up, with no data read. For a **Submission contract**, these are the contracts
 its **Targets** name.
-_Avoid_: foreign key validation (that is the row-level check inside **Data
-validation**), dependency check
+_Avoid_: foreign key validation (the row-level check inside **Data validation**),
+dependency check
 
 **Data validation**:
-Tabular data checked against a **Contract** — types, constraints, and keys. Meaningful
-without a **Contract resolver**, which is required only to check against **Existing
-values**; without one, keys are still checked *within* the data at hand.
+Tabular data checked against a **Contract**: types, constraints and keys. It needs a
+**Contract resolver** only to compare with **Existing values**; see ADR 0005 and ADR 0006.
 _Avoid_: schema validation, dataframe validation
 
 **Contract resolver**:
-The single supplier of everything a **Contract** cannot know alone — the definitions of
-other **Contracts**, and the **Existing values** stored under them. It says nothing about
-access control: each implementation reads through whatever its environment allows, and a
-**Data validation** is only as complete as what that read returns.
+The single supplier of what a **Contract** cannot know alone: the definitions of other
+**Contracts**, and the **Existing values** stored under them. The **Client** and the
+**CROSS platform** each provide one; see ADR 0005.
 _Avoid_: reference source, lookup, repository
+_Code_: `ContractResolver`
 
 **Existing values**:
-The already-stored values a **Data validation** is checked against — the **Contract**'s
-own primary keys, and the referenced fields of the **Contracts** it points to. Distinct
-from the values in the data being validated.
+The values already stored that a **Data validation** compares with: the **Contract**'s own
+primary keys and the referenced fields of the contracts it points to.
 _Avoid_: reference values (overloads **Reference validation**), existing keys
 
 **Check**:
-A single named rule applied to data during a **Data validation** — that a set of columns
-holds unique values, that their values all appear in a given set, that a **Dimension**'s
-levels line up. A check names the *rule*, not the reason for it: the same uniqueness rule
-serves a primary key on one **Schema** and a single-column unique constraint on another,
-so what it means here is recorded alongside it as a label.
-_Avoid_: task, validator, constraint (a constraint is declared on a **Schema** field; the
-check is the rule derived from it)
-
-**Check description**:
-The plain-English sentence a failure report gives for a failed **Check**, read from the
-string that identifies the check; where none is known, that string itself.
-_Avoid_: error message (ambiguous with the identifying string and the exception's own
-message)
+A single named rule applied to data in a **Data validation**, such as unique columns or
+values within a given set. It names the rule, not its reason; see ADR 0006.
+_Avoid_: task, validator, constraint (a constraint is declared on a field; the check is
+derived from it)
 
 **Base check**:
-A **Check** performing one operation, whatever it is about — jointly unique columns,
-membership in a set, absence of nulls, a foreign key. Base checks carry no domain meaning
-of their own; what a rule means on a particular **Schema** is its label.
+A **Check** performing one operation, such as jointly unique columns, set membership, no
+nulls or a foreign key, with no domain meaning of its own.
 _Avoid_: primitive check, simple check
 
 **Composite check**:
-A **Check** combining several base checks and naming what they mean together, such as a
-valid primary key. A composite is warranted only when its parts produce distinct,
-actionable messages, so a report can say which of them broke. A foreign key is not one:
-"value not in the referenced set" is a single message.
+A **Check** combining base checks and naming what they mean together, such as a valid
+primary key. See ADR 0006.
 _Avoid_: compound check, aggregate check
+
+**Check description**:
+The plain-English sentence a failure report gives for a failed **Check**. See ADR 0015.
+_Avoid_: error message (ambiguous with the identifying string and the exception's own
+message)
 
 **Derivation**:
 Turning a **Schema** into the checks a **Data validation** runs, in one place, taking the
-**Existing values** as optional inputs. A caller supplies values, never checks, so it can
-inform a check but cannot weaken one it has asked for. Supplying nothing for a group of
-keys leaves those checks out entirely; supplying an empty collection runs them with
-nothing to compare against.
+**Existing values** as optional inputs. See ADR 0006.
 _Avoid_: assembly, check building
 
 ### Roles
 
 **Data provider**:
-The party that delivers data conforming to a **Contract** and runs **Data validation**
-against that contract before submission.
+The party that delivers data conforming to a **Contract** and validates it before
+submission.
 
 **Data consumer**:
-The party that reads data described by a **Contract**, relying on it to know the
-structure and meaning without inspecting the data first.
+The party that reads data described by a **Contract**, relying on it for the data's
+structure and meaning.
 
-### Naming — name, label, title
-
-These follow the Frictionless table standard.
+### Naming: name, label, title
 
 **name**:
-The unique, schema-defined machine identifier — of a **Contract**, a **Schema** field,
-or (as `id`) a **Dimension** member. Stable, used in code and foreign keys; not a display
-string.
-_Avoid_: id (except the literal Dimension-member `id` field), key, slug
+The unique machine identifier of a **Contract**, a **Schema** field or (as `id`) a
+**Member**: stable, used in code and foreign keys, never for display.
+_Avoid_: id (except a Member's `id` field), key, slug
 
 **label**:
-The human-readable display string of a **Dimension** member, used in graphs and tables.
-Exists only on Dimensions (`label_map` maps member name → label).
-_Avoid_: title (at member level), caption
+The display string of a **Member**, used in graphs and tables; only Dimensions have
+labels.
+_Avoid_: title (for a member), caption
 
 **title**:
-The human-readable title of a **Contract** / **Variable** as a whole — never of an
-individual member.
-_Avoid_: label (at contract level), heading
+The display title of a **Contract** or **Variable** as a whole, never of a **Member**.
+_Avoid_: label (for a contract), heading
 
 ### Datasets and what they hold
 
 **Variable**:
-A measured dataset — observations/numbers that reference one or more **Dimensions**.
-The thing a data consumer actually wants.
+A measured dataset: observations that reference one or more **Dimensions**, the thing a
+**Data consumer** wants.
 _Avoid_: indicator, time series, fact, value (when meaning the whole dataset)
 
 **ValueVariable**:
-The **contract type** that declares a **Variable**: a primary key identifying the row,
-plus one or more **Measures**. Names the schema flavour, not the data itself. Every field
-is one or the other, so an attribute that is not a **Measure** is part of the row's
-identity or does not belong in the contract at all.
+The **Contract type** that declares a **Variable**: a primary key identifying the row,
+plus one or more **Measures**. See ADR 0008.
 
 **Measure**:
-A field of a **ValueVariable** outside its primary key — the measured quantity itself,
-always numeric and meant to be aggregated across **Dimensions**. A **ValueVariable** has
-at least one.
-_Avoid_: value, metric, observation (an observation is the whole row, not one field)
+A field of a **ValueVariable** outside its primary key: the measured, numeric quantity,
+meant to be aggregated across **Dimensions**.
+_Avoid_: value, metric, observation (an observation is the whole row)
 
 **Qualifier**:
-A non-numeric key column of a **ValueVariable** that references no **Dimension**. It is
-part of the row's identity — two rows differing only in a qualifier are two observations,
-not a conflict — but it is not an axis: summing across it is meaningless.
+A non-numeric key column of a **ValueVariable** that references no **Dimension**: part of
+the row's identity but not an axis, so summing across it is meaningless.
 _Avoid_: attribute, tag, descriptor (a **Field descriptor** is a different thing)
 
 **General**:
-The legacy fallback **contract type**, predating the typed contracts. Any tabular
-contract that isn't a **Variable** or a **Dimension** (e.g. a mapping/bridge or lookup
-table). Should no longer be chosen for new contracts; whether it is deprecated or kept as
-a generic escape hatch is undecided.
+The fallback **Contract type** for a tabular contract that is neither a **Variable** nor a
+**Dimension**, such as a mapping or lookup table. New contracts should name a typed
+contract type; see ADR 0008.
 
-The **General** *table type* is not legacy in the same way, and this is the one place
-the two vocabularies visibly come apart: **Submission** maps onto it, so the structural
-template outlives the contract type that shares its name. "General is legacy" is a
-statement about the contract type only.
-
-### Dimensions — the anchors of the model
+### Dimensions
 
 **Dimension**:
-A categorical axis that a **Variable** is measured against, and an anchor of the star
-schema. Unqualified, "Dimension" means the strict **hierarchical** form: members carry a
-`level` and a `parent_id`, so leaf values roll up to totals. A Dimension may only
-reference itself (its own `parent_id`) — it cannot reference another Dimension.
+A categorical axis a **Variable** is measured against, an anchor of the star schema.
+Unqualified, it means the hierarchical form: a strict tree of **Members** across
+**Levels** that references only itself; see ADR 0001.
 _Avoid_: category, axis, lookup (when meaning a hierarchical Dimension)
 
 **FlexibleDimension**:
-The flat form of a **Dimension** — members with no parent/child hierarchy (e.g.
-scenarios, model variants), so values are *not* aggregatable across it. Still carries
-human-readable `label` and `description` so it behaves like a Dimension for labelling.
+The flat form of a **Dimension**: **Members** with no hierarchy, such as scenarios or
+model variants, labelled like a Dimension but not aggregatable across.
+
+**Member**:
+One entry of a **Dimension**, identified by its **name** and shown by its **label**.
+_Avoid_: entry, element, category value
 
 **Level**:
-The depth of a member within a (hierarchical) **Dimension**, starting at 0 for the top.
-A member at level N references a parent at level N−1.
+The depth of a **Member** in a hierarchical **Dimension**, 0 at the top; a member at level
+N has its parent at level N−1.
+
+**"other" entry**:
+The catch-all **Member** each sibling group of a hierarchical **Dimension** carries,
+`other` among the roots and `<parent_id>_other` below, so uncategorised data has a home.
+See ADR 0001.
+
+**Sum invariant**:
+The property of every hierarchical **Dimension** that leaf values sum to the totals at any
+mix of levels, with no double-counting and no loss. See ADR 0001 and ADR 0009.
 
 **Aggregation**:
 Collapsing a **Variable**'s rows by rolling its **Dimension** members up to a coarser
-level, a target set of ids, or a custom grouping.
-
-**Sum invariant**:
-The load-bearing property of every hierarchical **Dimension**: each leaf rolls up to
-exactly one parent and the **"other" entries** absorb the remainder, so summing leaf
-values equals the totals with no double-counting and no loss — at any mix of levels.
-(Our coined term; the property predates the name.)
-
-**Member**:
-A single entry (row) of a **Dimension** — one value of that categorical axis, identified
-by its **name** (`id`) and shown by its **label**.
-_Avoid_: entry, element, category value (pick "member")
-
-**"other" entry**:
-The catch-all sentinel **member** every hierarchical **Dimension** carries — `other` at
-the root, `<parent_id>_other` at each sub-level — so uncategorised data has a home and the
-**Sum invariant** still holds.
+level, a set of ids, or a custom grouping.
 
 ### Release and distribution
 
 **Data Resource**:
-A **Contract** bound to a physical data file — the contract's descriptive metadata *plus*
-a **Data specification**, so it is self-contained and ships alongside its file. It *is* a
-Frictionless resource descriptor.
+A **Contract**'s descriptive metadata plus a **Data specification**, so it ships
+self-contained beside its file; a Frictionless resource descriptor.
 _Avoid_: file descriptor, dataset (when meaning the bound resource)
 
 **Data specification**:
-The file-binding part a bare **Contract** lacks — `path`, `format` (`csv` | `parquet`),
-`encoding`, and the derived `profile` — that turns a **Contract** into a **Data Resource**.
-`format` is chosen; the rest is derived from it.
+The file binding a bare **Contract** lacks (`path`, `format`, `encoding`, `profile`),
+which turns it into a **Data Resource**. See ADR 0003.
 
 **Data Package**:
-A bundle of **Data Resources** plus package-level metadata, distributed as a single zip
-archive. The realized output of the **Release adapter**: a Frictionless package descriptor
-plus its data files, written to disk as a zip.
+A set of **Data Resources** plus package-level metadata, written with their data files as
+one zip: the output of the **Release adapter**.
 
 **Release adapter**:
-The translation from CROSS **Contracts** to a Frictionless **Data Package**: it fetches
-each resource's data through the **Reader**, as the **Release spec** says, and emits
-Frictionless descriptors. Resource descriptive metadata **overrides** the contract's
-defaults field-by-field; package metadata is **authored** wholesale (a package has no
-contract to default from).
-_Avoid_: export, dump, builder (when meaning the whole adapter)
+The translation from **Contracts** to a **Data Package**, fetching each resource's data
+through the **Reader** as the **Release spec** says. See ADR 0003.
+_Avoid_: export, dump, builder
 
 **Release spec**:
-The **Build spec** for a release — a **CrossDataPackageReleaseSpec** (authored package metadata) plus a
-list of **CrossDataResourceReleaseSpec** (per-resource metadata overrides, the chosen `format`, and the
-**fetch** instructions: which **Variable**, filtered and aggregated how). Names the
-resources to pull and how; the **Release adapter**
-consumes it. Declarative like the **Submission contract**: it lives with the **Contracts**
-and can be parsed and validated without the platform.
+The **Build spec** for a release: package metadata plus, per resource, metadata
+overrides, a `format` and fetch instructions (which **Variable**, filtered and aggregated
+how). It is declarative and needs no platform; see ADR 0012.
 _Avoid_: release specification, descriptor (the spec is the recipe, not the output)
+_Code_: `CrossDataPackageReleaseSpec`
 
-**Frictionless descriptor** (the permissive mirror):
-A faithful, permissive model of the *upstream* Frictionless `Data Resource` / `Data
-Package` — accepts unknown keys, imposes no CROSS rules. It is what the **Release
-adapter** emits, and also serves round-tripping of arbitrary descriptors.
+**Frictionless descriptor**:
+A faithful, permissive model of an upstream Frictionless resource or package descriptor,
+accepting unknown keys and imposing no CROSS rules. See ADR 0002 and ADR 0003.
 
 ### Transformations and build specs
 
 **Transformation**:
-A named, parameterised operation applied to tabular data — e.g.
-renaming or dropping columns, or remapping values — declared rather than coded, and
-applied in declared order. Schema-agnostic: it knows DataFrames, not **Contracts**,
-**Schema**, or **Dimensions**.
-_Avoid_: spec, block (for a single transformation — those name a **Build spec**)
+A named, parameterised operation on tabular data, such as renaming or dropping columns,
+declared rather than coded and applied in order. It knows DataFrames only, not
+**Contracts** or **Dimensions**.
+_Avoid_: spec, block (those name a **Build spec**)
 
 **Build spec**:
-A declarative description (YAML) of an artifact to assemble from platform data — which
-**Variables** to load and how to shape each. Concrete forms (the **Release spec** for a
-data package, a plot spec, …) each admit their own set of shaping operations. Distinct
-from a **Data specification**, which is the
-file-binding part of a single **Data Resource**, not a build recipe.
-_Avoid_: spec (unqualified — ambiguous with **Data specification**)
+A declarative YAML description of an artifact to assemble from platform data: which
+**Variables** to load and how to shape each, as in the **Release spec**.
+_Avoid_: spec (unqualified, ambiguous with **Data specification**)
 
 ### Submission and extraction
 
+**Bundle**:
+The single file a **Data provider** delivers, carrying rows for many datasets at once. A
+**Submission contract** describes it and says how to split it.
+_Avoid_: submission file, upload
+
 **Submission contract**:
-A **Contract** describing a delivered *bundle* — one file carrying rows for many
-datasets at once — together with the **Extraction instructions** for splitting it. Its
-**Schema** describes the bundle itself, not any dataset extracted from it, and declares
-neither a primary key nor foreign keys: a bundle is not stored as a table, so structural
-claims about it cannot be honoured. They belong to the **Contracts** its **Targets** name.
-Contract type **Submission**.
-_Avoid_: extractor (the legacy hand-written Python form; the thing that *executes* a
-submission contract is the **Submission handler**), submission spec
+A **Contract** of type Submission describing a **Bundle**, together with the **Extraction
+instructions** for splitting it. Its **Schema** describes the bundle itself and declares
+no keys; see ADR 0004.
+_Avoid_: extractor (the executor is the **Submission handler**), submission spec
 
 **Extraction instructions**:
 The declarative half of a **Submission contract**: a **Routing column**, reusable
-**Transformation profiles**, and one **Target** per dataset to extract. They *name* their
-target **Contracts** and never resolve them — extraction is a pure bundle → tabular data
-function, and validating each result against its target contract happens downstream.
-_Avoid_: extractor (say **Submission handler** for the executor), mapping, rules
+**Transformation profiles**, and one **Target** per dataset to extract. They name their
+target **Contracts** and never resolve them; see ADR 0004.
+_Avoid_: extractor, mapping, rules
 
 **Transformation profile**:
-A named, ordered list of **Transformations** defined once in **Extraction instructions**
-and referenced by several **Targets**. A target's own transformations run *after* its
-profile's. Profiles do not compose and do not inherit from one another.
-_Avoid_: template, base, mixin (each implies composition, which is deliberately absent)
+A named list of **Transformations**, defined once in **Extraction instructions** and
+shared by several **Targets**, which run their own transformations after it. See ADR 0004.
+_Avoid_: template, base, mixin (each implies composition, which is absent)
 
 **Target**:
 One entry in **Extraction instructions**, identified by its **name**: which rows to take
-from the bundle, the **Transformations** to apply to them, and the name of the
-**Contract** the result is validated against. Where the rows to take are not stated
-explicitly, they default to those whose **Routing column** holds the target's name — the
-one place in this language where an identifier doubles as data. A target's name carries
-no pattern and no maximum length, unlike a **Contract**'s: it identifies the target
-inside its own spec and never leaves it. Exactly one target per contract — a contract is
-never fed twice — though several targets may take the same rows and reshape them
-differently.
-_Avoid_: output, destination, extractor (say **Submission handler** for the executor)
+from the **Bundle**, the **Transformations** to apply to them, and the **Contract** the
+result is validated against. See ADR 0004.
+_Avoid_: output, destination, extractor
 
 **Routing column**:
-The bundle column whose value selects a **Target**, conventionally `variable`, required
-and string-typed. When a **Target** omits its `filters`, they default to a single filter
-on this column. Its permitted values are *not* derivable from the targets — a target may
-constrain other columns entirely and never mention this one. Whether every row reaches a
-target is answered against data instead; see **Unclaimed rows**.
-_Avoid_: discriminator (reserved for the `type` / `table_type` tags of the pydantic
-unions), variable column
+The **Bundle** column, conventionally `variable`, whose value selects a **Target** that
+states no filters of its own. See ADR 0004.
+_Avoid_: discriminator (reserved for the type tags of the pydantic unions), variable
+column
+
+**Replace key**:
+The columns of a **Submission contract**'s target data whose values identify the slice a
+resubmission replaces, or all of it. See ADR 0011.
+_Code_: `replace_key`
+
+**Excel layout**:
+The part of a **Submission contract** that says which sheets of an Excel **Bundle** to
+read and which of them are laid out wide. See ADR 0010.
+_Avoid_: Excel processor, Excel specs
+_Code_: `ExcelProcessor`
 
 **Unclaimed rows**:
-The rows of a submitted bundle that no **Target**'s filters match, and which extraction
-would therefore silently drop. A property of the **bundle**, not of any one **Target** —
-so it is asked for on its own and is no part of the target step of a **Submission
-validation**; a **Submission validation** treats them as an error. Rows claimed by
-*more* than one target are legal and a separate question; they have no term yet.
+The rows of a **Bundle** that no **Target**'s filters match, so extraction would silently
+drop them: a property of the bundle, not of any one target. See ADR 0011.
 _Avoid_: leftover, unpacked, orphan rows, unrouted, uncovered
 
 **Submission handler**:
-The executor that applies a **Submission contract**'s **Extraction instructions** to a
-delivered bundle: for each **Target**, it selects the rows the target claims, applies its
-**Transformation profile** and then its own **Transformations**, and checks the result
-against the **Contract** it names, collecting every target's failures rather than
-stopping at the first. It reports **Unclaimed rows** and runs the **Submission
-validation**. It runs offline: target **Contracts** come from the caller, directly or
-through a **Contract resolver**.
+The offline executor of a **Submission contract** on a **Bundle**: it extracts and checks
+each **Target**, reports **Unclaimed rows** and runs the **Submission validation**. See
+ADR 0011.
 _Avoid_: extractor, processor, pipeline
+_Code_: `SubmissionHandler`
 
 **Submission validation**:
-The check of a delivered bundle, in three steps that stop at the first failure: the
-bundle as a whole against the **Submission contract**'s own **Schema**, then its
-**Unclaimed rows**, then each extracted **Target** against the **Contract** it names. The
-first step is an ordinary **Data validation** and needs nothing from the platform, since
-a bundle schema declares no keys. By default the targets' primary keys are not compared
-with the **Existing values**, because a submission replaces the rows stored under its
-`replace_key`; keys duplicated or missing within the data are caught either way.
-_Avoid_: bundle validation for the whole (it names only the first step — which is the
-right name for that step alone), submission check
+The check of a delivered **Bundle**: the bundle against the **Submission contract**'s own
+**Schema**, its **Unclaimed rows**, and each extracted **Target** against the **Contract**
+it names. The first two steps are the **Bundle validation**, which also runs on its own.
+See ADR 0011.
+_Avoid_: bundle validation for the whole (it names only the first two steps), submission
+check
 
-## Relationships
-
-- A **Contract** is **Metadata** + **Schema**, and has exactly one **Contract type**.
-- Each **Contract type** maps to exactly one **Table type**, which fixes the shape of
-  the **Schema**. Several contract types may map to the same table type.
-- A **ValueVariable** contract declares a **Variable**; a **Dimension** /
-  **FlexibleDimension** contract declares a **Dimension**.
-- A **ValueVariable**'s fields partition into its primary key and its **Measures**, both
-  non-empty and neither overlapping. A key column is not necessarily a **Dimension**
-  reference: it may be a **Qualifier**, so "in the key" does not imply "safe to aggregate
-  over".
-- A **Variable** references one or more **Dimensions** (star schema: Variable = fact,
-  Dimensions = axes).
-- A **Dimension** references only itself (member → parent member); it never references
-  another Dimension.
-- A hierarchical **Dimension** is a strict tree of **Members** across **Levels**, with an
-  **"other" entry** per level — together these give the **Sum invariant**.
-- The **CROSS platform** stores **Contracts** and data.
-- The **Reader** and the **Submitter** are the two role-facing layers over one
-  **Client**: the **Reader** reads **Variables** for a **Data consumer**, the
-  **Submitter** submits bundles for a **Data provider**.
-- A **Data Resource** is a **Contract** + a **Data specification**; a **Data Package**
-  bundles many **Data Resources** for distribution.
-- The **Release adapter** consumes a **Release spec** and a **Reader**, fetches each
-  resource's **Variable** through the **Reader**, and emits a Frictionless **Data
-  Package** (zip).
-- A **Build spec** names one or more **Variables** and how each is shaped. A
-  **Transformation** touches tabular data only — never **Contracts**, **Schema**, or
-  **Dimensions**.
-- A **Contract** is checked three ways: **Well-formedness** when it is loaded,
-  **Reference validation** against the **Contracts** it names, and **Data validation**
-  against actual rows. Only the first needs nothing from outside the contract.
-- **Reference validation** consumes a **Contract resolver**'s definitions; **Data
-  validation** consumes its **Existing values**. One resolver answers both, because both
-  questions are about the world outside the **Contract**.
-- The **Client** and the **CROSS platform** each provide a **Contract resolver**. A
-  **Data provider** validates through the client before submitting; the platform
-  re-validates authoritatively on ingest.
-- A **Data validation** runs the checks a single **Derivation** produces from the
-  **Schema**. The caller passes **Existing values**, never checks, so it can inform a
-  check but cannot weaken one it has asked for.
-- A **Contract resolver** supplies Contracts that hold data; it never supplies a
-  **Submission contract**, which is stored apart and holds no data of its own.
-- Validating a **Contract**'s data always checks its primary key within the data: data
-  with a duplicated or missing key is never valid. Comparing the key against **Existing
-  values** is opt-in. The foreign-key checks are opt-in as a whole: a caller that supplies
-  no values for them leaves them out. A **Dimension**'s invariants and the field
-  constraints run either way, needing nothing from outside the data.
-- A **Submission contract** is a **Contract** whose **Schema** describes a delivered
-  bundle, plus **Extraction instructions**. Its **Contract type** is **Submission**,
-  which maps to the **General** **Table type**.
-- **Extraction instructions** hold a **Routing column**, zero or more **Transformation
-  profiles**, and one **Target** per extracted dataset. Each **Target** names the
-  **Contract** its output is validated against and never resolves it; one contract is fed
-  by exactly one target.
-- Submission is the ingress mirror of the **Release adapter**: release turns
-  **Contracts** into a **Data Package** for distribution, submission describes a
-  delivered bundle and how it splits back into per-contract datasets. Both name
-  **Contracts** without resolving them. Executing the instructions against actual data is
-  a separate concern from the spec that describes them.
-- The **Submission handler** is that execution: it holds a **Submission contract** and a
-  bundle, and answers per **Target**. **Unclaimed rows** are a property of the pairing —
-  the bundle against the instructions — not of either alone, which is why the handler
-  rather than the contract reports them.
-- A **Submission validation** is two **Data validations** at different grains — the
-  bundle against the **Submission contract**, then each **Target**'s extracted rows
-  against the **Contract** that target names — with the **Unclaimed rows** checked in
-  between.
-
-## Example dialogue
-
-> **Consumer:** "I pulled the emissions **Variable** and summed it by region — can I
-> trust the national total if some rows are at city level and some at country level?"
-> **Domain expert:** "Yes. Region is a hierarchical **Dimension**, so the **Sum
-> invariant** holds — every leaf rolls up to exactly one parent, and anything
-> uncategorised lands in the **`other` entry**. Mixed levels still sum correctly."
-> **Consumer:** "And the scenario column?"
-> **Domain expert:** "That's a **FlexibleDimension** — flat, no hierarchy. You can group
-> by it but there's nothing to roll up, so don't sum *across* scenarios."
+**Bundle validation**:
+The first two steps of the **Submission validation**: the **Bundle** against the
+**Submission contract**'s own **Schema**, then its **Unclaimed rows**. It needs no
+**Contract resolver**, as a submission contract declares no keys to compare against
+stored values. See ADR 0011.
+_Code_: `SubmissionHandler.validate_bundle`
 
 ## Flagged ambiguities
 
-- **`use_titles` is a misnomer.** The reader's `use_titles=True` swaps in **labels**
-  (via `label_map`), not **titles**. In our language a **title** belongs to a
-  **Contract**, a **label** to a **Dimension member** — the parameter crosses that line.
-  Conceptually it is "use_labels"; renaming is a separate code decision.
-- **The three validations have no distinct names in code.** **Well-formedness** is
-  `validate_structural_integrity` on the schema, **Reference validation** is
-  `validate_references` on the contract, and **Data validation** appears as
-  `validate_data` / `validate_dataframe` at three layers. Use the terms in prose
-  regardless; renaming is a separate decision.
+- The **Reader**'s `use_titles` swaps in **labels**, not **titles**; conceptually it is
+  `use_labels`.
+- The three validations have no distinct names in code: **Well-formedness**, **Reference
+  validation** and **Data validation** appear under different method names at several
+  layers.
+- Rows claimed by more than one **Target** are legal; whether they need a rule and a name
+  of their own is open.

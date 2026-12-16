@@ -82,18 +82,40 @@ class TestRaiseFromResponse:
             {"field": "age", "message": "Must be positive"}
         ]
 
-    def test_request_validation_error_mapping(self, mock_response):
-        """Test mapping for RequestValidationError specifically."""
+    @pytest.mark.parametrize(
+        ("exception_name", "error", "validation_errors"),
+        [
+            ("RequestValidationError", RequestValidationError, None),
+            (
+                "BundleUnclaimedRowsError",
+                ValidationError,
+                [{"variable": "c", "region": "DE", "count": 120}],
+            ),
+        ],
+        ids=["request_validation", "bundle_unclaimed_rows"],
+    )
+    def test_422_maps_by_exception_name(
+        self,
+        mock_response,
+        exception_name: str,
+        error: type[CrossClientError],
+        validation_errors: list[dict] | None,
+    ):
+        """A mapped 422 raises its class and keeps the listed entries unchanged."""
         mock_response.status_code = 422
         mock_response.json.return_value = {
             "detail": {
                 "message": "Request invalid",
-                "exception_name": "RequestValidationError",
+                "exception_name": exception_name,
+                "validation_errors": validation_errors,
             }
         }
 
-        with pytest.raises(RequestValidationError):
+        with pytest.raises(error) as exc_info:
             raise_from_response(mock_response)
+
+        assert type(exc_info.value) is error
+        assert exc_info.value.to_list() == (validation_errors or [])
 
     def test_legacy_error_string_format(self, mock_response):
         """Test handling of legacy/FastAPI default responses where detail is a

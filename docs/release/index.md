@@ -37,7 +37,7 @@ from crosscontract.services import create_data_package
 reader = CrossReader(username="me", password="secret")
 
 create_data_package(
-    registry=reader,
+    reader=reader,
     release_spec="my_release.yaml",
     fn_out="my_release.zip",
 )
