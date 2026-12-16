@@ -18,6 +18,10 @@ Guidance for coding agents working in this repository.
 - **Python and test conventions** are in `.agents/rules/python.md` (`.py` files) and
   `.agents/rules/tests.md` (test files, `conftest.py`). Read the matching one before
   you edit such a file, unless your tool has already loaded it.
+- **Before changing the Frictionless mirror** (`_standards/frictionless/`) or anything
+  that claims Frictionless compliance, check the upstream JSON Schemas in
+  `.ai-context/additional_info/` (Table Schema, Data Resource, Tabular Data Resource,
+  Data Package).
 
 **One fact, one home:** what a term means lives in the glossary, what was decided and
 why in an ADR, what code does in its docstrings, a rule a linter enforces in the
