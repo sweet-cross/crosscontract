@@ -380,6 +380,9 @@ class SubmissionContractService:
             Submission: The created submission, in state `received`.
 
         Raises:
+            ValidationError: The platform refused the bundle, e.g. because rows
+                are claimed by no target; `to_list()` gives the refused routing
+                values with their row counts.
             CrossClientError: If the request fails, e.g. `PermissionDeniedError`
                 if the caller may not submit to the contract's project, or
                 `ResourceNotFoundError` if no submission contract of that name
