@@ -25,7 +25,7 @@ entry point in one place.
 
 **The name `services`.** It says "the things a user calls to get work done". It collides
 with `crossclient/services/`, but users never import that path: they reach it as
-`client.contracts` and `client.submissions`. The collision is documented in CLAUDE.md, and
+`client.contracts` and `client.submissions`. The collision is documented in AGENTS.md, and
 code names the full path. Rejected: `access` (already means something else to the team),
 `workers` (reads as concurrency), `workflows` (inaccurate), `managers` (a vague term that
 also clashes with context managers), `api` / `client` (suggest HTTP), `platform` (already

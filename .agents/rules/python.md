@@ -98,3 +98,5 @@ Rules of thumb:
 - `@model_validator` / `@model_serializer` methods: document the invariant they enforce
   in the summary, plus `Returns:` (typically `Self`) and `Raises:` where applicable.
 - Properties: document via `Returns:` rather than restating the property name.
+
+<!-- init-repo-for-agents template: 969d8ee -->

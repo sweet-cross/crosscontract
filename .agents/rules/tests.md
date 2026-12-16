@@ -53,3 +53,5 @@ Where tests go and what they assert:
   where that system is mocked.
 - Mock HTTP calls to the CROSS platform with `respx`. Where hand-built test data gets
   repetitive, offer the user to use `polyfactory`; don't introduce it unasked.
+
+<!-- init-repo-for-agents template: 969d8ee -->
