@@ -1,74 +1,54 @@
 # Submission execution lives in handlers/, transport in crossclient/
 
-Executing a **Submission contract** lives in the top-level `handlers/` package:
-`SubmissionHandler` and the file readers that turn a delivered file into a bundle. The
-exceptions they raise, `TargetValidationError` and `UnclaimedRowsError`, live in
-`exceptions/`. `crossclient/` keeps transport only, and its `SubmissionContractResource`
-validates and submits bundles by delegating to the handler. `CrossSubmitter` is a
-name-based pass-through. AGENTS.md gives the resulting import graph. That `CrossSubmitter`
-is the **Data provider**'s entry point is ADR 0007's.
+Date: 2026-10-17
+
+Executing a **Submission contract** lives in the top-level `handlers/` package: the
+**Submission handler** and the file readers that turn a delivered file into a **Bundle**.
+`crossclient/` keeps transport only; its per-contract submission resource validates and
+submits bundles by delegating to the handler, and `CrossSubmitter` passes through by
+name. That `CrossSubmitter` is the **Data provider**'s entry point is ADR 0007's.
 
 ## Why
 
-The low-level client is the centralized service layer, the same way `ContractResource`
+The low-level client is the central service layer, the same way a contract's resource
 validates and uploads data for a **Contract**. So validating and submitting a bundle
-belongs on the resource, and the high-level `CrossSubmitter` only looks a contract up by
-name and passes through. Everything the resource calls must then sit at or below
-`crossclient/`.
-
-Inside `crossclient/services/submission/` the execution would have given that package two
-jobs: transport (service, resource, schemas) and execution, which runs offline and needs
-only a contract and a `ContractResolver`. A sibling package keeps them apart: `handlers/`
-holds the **Submission handler**. A dedicated service module above the client would be the
-cleaner long-term home for all execution, but is out of reach for now.
+belongs on the resource, and everything the resource calls must sit at or below
+`crossclient/`. Inside `crossclient/`, execution would give the transport package a
+second job, though it runs offline and needs only a contract and a **Contract resolver**;
+a sibling package keeps the two apart.
 
 `handlers/` sits below `crossclient/` and must not import it, so the handler cannot raise
 exceptions defined there. Every exception class therefore lives in one top-level
-`exceptions/` package — `SchemaValidationError`, the submission exceptions and the
-`CrossClientError` family — which imports nothing from the rest of the package. It is not
-free of dependencies: `SchemaValidationError` carries the pandera report parser, so
-`exceptions/` depends on pandas and pandera. Only `raise_from_response`, which turns an HTTP
-response into a client error, stays in `crossclient/`.
+`exceptions/` package, which imports nothing from the rest of the package. It does depend
+on pandas and pandera, because the schema validation error carries the report parser.
+Only the factory that turns an HTTP response into a client error stays in `crossclient/`.
 
 ## The full validation is a method on the handler
 
-`SubmissionHandler.validate_submission(resolver, ...)` runs the whole **Submission
-validation**: the bundle against its own **Schema**, then its **Unclaimed rows**, then every
-**Target**, stopping at the first step that fails. A method rather than a free function
-keeps the handler the one public element for executing a submission, and the handler
-already binds the contract and the bundle. The handler thereby owns the policy the
-**Submitter** held: a failed bundle stops the run, and unclaimed rows raise
-`UnclaimedRowsError`. Taking any `ContractResolver` keeps a local contract checkable
-without the client: `SubmissionHandler(contract, df).validate_submission(resolver)`.
+The handler runs the whole **Submission validation**: the bundle against its own
+**Schema**, then its **Unclaimed rows**, then every **Target**, stopping at the first step
+that fails. A failed bundle stops the run, and unclaimed rows are an error. A method
+keeps the handler the one public element for executing a submission, since it already
+binds the contract and the bundle, and taking any **Contract resolver** keeps a local
+contract checkable without the client.
 
-Two choices follow cross_back's ingest pipeline:
+Two choices follow the platform's ingest pipeline:
 
-- **`check_existing_primary_key` defaults to `False`, `check_existing_foreign_key` to
-  `True`.** The stored keys still include the rows a resubmission replaces under its
-  `replace_key`, so checking against them would reject every correction. Duplicated or
-  missing key values within a target are caught either way (ADR 0006); collisions with
-  rows stored by *other* submissions are not. The foreign-key flag defaults to `False` on
-  `validate_data` only because a **Contract resolver** is optional there; a submission
-  always has one.
-- **No `validate_references` pre-check.** A target contract the resolver cannot supply
-  surfaces in the target step as a `ValueError`, not collected into the
-  `TargetValidationError`. The platform enforces that every target contract declares the
-  `replace_key` columns when the submission contract is created.
+- **Stored primary keys are not compared by default; stored foreign keys are.** The
+  stored keys include the rows a resubmission replaces under its **Replace key**, so
+  comparing against them would reject every correction. Duplicated or missing key values
+  within a target are caught either way (ADR 0006); collisions with rows stored by
+  *other* submissions are not. The foreign-key comparison is off by default elsewhere
+  only because a resolver is optional there; a submission always has one.
+- **No reference pre-check.** A target contract the resolver cannot supply surfaces in
+  the target step as an error of its own, not among the collected failures. The platform
+  checks that every target contract declares the **Replace key** columns when the
+  submission contract is created.
 
 ## Submitting
 
-`SubmissionContractResource.submit(df, filename=None, validate=True)` validates with the
-handler's defaults, then serializes the bundle exactly as delivered to parquet and uploads
-it; `CrossSubmitter.submit(name, df, filename=None, validate=True)` passes through. There
-are no per-check flags: `validate` switches the whole local validation on or off, and
-custom checks go through `validate_submission` followed by `submit(..., validate=False)`.
-`filename` is a stem; `.parquet` is appended, and without one the file is named after the
-contract and the UTC upload time. `submit_file` reads a bundle file into a frame and goes
-through `submit`, so every upload reaches the platform as parquet; the platform reads the
-format from the filename extension.
-
-## Consequences worth knowing
-
-
-- **Breaking:** `CrossSubmitter.validate_submission` takes a submission contract's name
-  instead of a `SubmissionContract`.
+Submitting validates with the handler's defaults, then uploads the bundle exactly as
+delivered, as parquet. There are no per-check flags on submit: validation is on or off as
+a whole, and custom checks run as a separate validation followed by a submit without
+validation. A bundle file is read into a frame and goes the same way, so every upload
+reaches the platform as parquet.

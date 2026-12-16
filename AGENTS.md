@@ -86,7 +86,7 @@ syncs the environment by itself. If a change needs a new dependency, say which a
 | `transformations/` | Self-running DataFrame operations, each a thin model whose `apply` delegates to a pure function | |
 | `crossclient/` | The HTTP transport: `CrossClient`, with `client.contracts` and `client.submissions` and their per-item resources | 0005 |
 | `handlers/` | Offline execution of the specs: the file readers and `SubmissionHandler` | 0011 |
-| `exceptions/` | Every exception class of the package | |
+| `exceptions/` | Every exception class of the package | 0011, 0015 |
 | `services/` | The high-level entry points: `reader/` (`CrossReader`), `submitter/` (`CrossSubmitter`), `package_creator/` (`create_data_package`) | 0003, 0007, 0013 |
 | `_helpers/` | Internal, dependency-free helpers | |
 

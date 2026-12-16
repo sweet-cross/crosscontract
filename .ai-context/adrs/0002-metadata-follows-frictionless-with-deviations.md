@@ -1,46 +1,29 @@
 # Contract metadata follows Frictionless, with deliberate deviations
 
-The `CrossMetaData` provenance/licensing fields (`contributors`, `sources`,
-`licenses` — defined in `metadata_models.py` as `Contributor`, `Source`,
-`License`) follow the [Frictionless Data](https://specs.frictionlessdata.io/)
-vocabulary so the schema interops with the wider ecosystem, but depart from it
-on a few points by design. A DCAT-CH / DCAT-AP adapter is planned for a later
-release; until then Frictionless is the reference vocabulary.
+Date: 2026-06-10
 
-These deviations are intentional — do not "fix" them back toward strict
-Frictionless:
+A contract's provenance and licensing metadata (`contributors`, `sources`, `licenses`)
+follows the [Frictionless Data](https://specs.frictionlessdata.io/) vocabulary, so the
+schema interoperates with the wider ecosystem, but departs from it on purpose. Do not
+"fix" these back toward strict Frictionless:
 
-- **Resource-level scope.** Frictionless puts `contributors` at the *data
-  package* level (and `sources`/`licenses` at both package and resource level).
-  CrossContract attaches all three at the **contract (resource) level** so each
-  contract carries its own provenance and licensing.
-- **`licenses` describes the data, not the contract.** The license applies to
-  the data associated with the contract, not to the contract document itself.
-  As in Frictionless, this metadata is informational and not legally binding.
-- **Narrower `role` set.** `ContributorRoles` is restricted to `author`,
-  `maintainer`, `contributor` (Frictionless also allows `publisher`,
-  `wrangler`).
-- **No extra fields.** `Contributor`, `Source`, and `License` are
-  `extra="forbid"` — a misspelled key fails validation rather than being
-  silently dropped.
+- **Resource-level scope.** Frictionless puts `contributors` on the data package (and
+  `sources` / `licenses` on package and resource). CROSS attaches all three to the
+  contract, so each contract carries its own provenance and licensing.
+- **`licenses` describes the data, not the contract document.** As in Frictionless, it is
+  informational, not legally binding.
+- **A narrower `role` set**: `author`, `maintainer`, `contributor` (Frictionless also
+  allows `publisher` and `wrangler`).
+- **No extra fields.** A misspelled key fails validation rather than being dropped.
 
-## Two layers: curated CROSS models vs. the faithful mirror
+## Two layers: curated models and the faithful mirror
 
-The deviations above belong to the **curated CROSS models** in `metadata_models.py`
-— the strict surface a `CrossContract` actually uses. Separately, the internal
-`_standards/frictionless/` package provides a **faithful, permissive mirror** of
-the upstream standard: `Source`, `License`, `Contributor`, and the
-`Data Resource` / `Data Package` descriptors, all `extra="allow"` and with the
-full Frictionless `role` set. Each curated model is a narrowed subclass of its
-mirror class:
+The deviations belong to the curated CROSS models a contract uses (`Contributor`,
+`Source`, `License`). The internal **Frictionless descriptor** package is a faithful,
+permissive mirror of the standard: it accepts unknown keys and the full `role` set, so
+arbitrary Frictionless descriptors round-trip without loss. Each curated model is a
+narrowed subclass of its mirror class.
 
-- The **mirror** exists for interop — validating or round-tripping arbitrary
-  Frictionless descriptors without losing unknown keys. It does *not* impose the
-  CROSS deviations.
-- The **curated models** stay the strict, CROSS-facing types; the deviations
-  listed above are theirs alone.
-
-Narrow only in the subclass — do not use the mirror classes in place of the curated
-models (that would re-admit extra fields and the wider `role` set), and do not push
-CROSS deviations into the mirror (that would make it an unfaithful copy of the
-standard).
+Narrow only in the subclass. Using the mirror classes in place of the curated models
+would re-admit extra fields and the wider `role` set; pushing CROSS deviations into the
+mirror would make it an unfaithful copy of the standard.
