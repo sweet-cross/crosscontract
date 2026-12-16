@@ -1,5 +1,56 @@
 # CHANGELOG
 
+## v0.45.1 (2026-12-16)
+
+### Bug fixes
+
+
+- **require every schema field as a column, with required controlling only nulls** ([`608c667`](https://github.com/sweet-cross/crosscontract/commit/608c667bb04033257116209af8ec6c42193b0a27))
+
+  ## Summary Before this change, a field with `"required": false` could be left out of the data and validation still passed. In Frictionless, `constraints.required` only says whether a field must have a value; it says nothing about leaving the column out. Every field of a schema is now a column (or a record key) the data must contain, and `required` only decides whether its values may be empty. Closes #179.
+
+  ## Changes
+  - **Pandera:** `BaseFieldConverter.get_kwargs` now sets `required=True` for every column and `nullable=not constraints.required`. Before, `constraints.required` went to pandera's `required`, which controls whether the column must be present. The `strict=True` schema rejected extra columns but not missing ones.
+  - **Pydantic:** `PydanticAdapter._create_field_definition` gives a non-required field the type `T | None` with no default. The key must be present and its value may be `None`. Before, a non-required field defaulted to `None`, so a record could leave out the key.
+  - **Docstrings:** a missing filter column of a Submission contract now fails the bundle's schema check, so it no longer reaches the target filters as a `KeyError`. That `KeyError` is removed from the Raises sections of:
+    - `SubmissionHandler`
+  - `SubmissionContractResource.validate_submission` and `SubmissionContractResource.submit`
+  - the three `CrossSubmitter` methods, which all go through `validate_submission`
+  - **`SubmissionHandler` methods:** the `__init__` docstring keeps the precondition that the bundle conforms to the contract's `tableschema`, which now implies that every filter column is present. It no longer spells out the filter columns separately.
+    - `_mask_target` and `unclaimed_rows` no longer list a `KeyError`.
+  - `get_target_data`, `extract_target_data`, `validate_target` and `validate_targets` list `KeyError` only for an unknown target name.
+  - These methods mask the bundle without validating it first. A missing filter column there means the caller broke the constructor's precondition, so it is deliberately left undocumented.
+  - **User docs:**
+  - `docs/contracts/schema.md`: every field is a column the data must contain, and `required` only decides whether its values may be empty.
+  - `docs/contracts/contract_types.md`: *Optional* in the Dimension field table means the values may be empty, not that the column may be left out.
+
+  ## Testing
+  - Updated tests that assumed the old mapping:
+  - The pandera converter tests now check `convert().required` and `.nullable` instead of the kwargs dict. They sit in a new class, `TestColumnPresenceAndNullability`.
+  - The four pydantic `test_optional_field_defaults_to_none` tests are now `test_optional_field_is_required_but_accepts_none`, which check `T | None` and `is_required()`.
+  - New behaviour tests:
+    - A missing optional column fails and names it (pandera integration).
+    - A missing optional key fails (pydantic integration).
+  - A bundle missing a non-required filter column fails `validate_bundle` with `SchemaValidationError`.
+  - `test_integration_dimension.py`: `_make_df` now adds an empty `color` column, since `DimensionSchema` declares `color`.
+  - Run in this session:
+  - Before the docs commit: `src/tests/contracts/schema/adapters` and `src/tests/handlers`, 333 passed; `mypy` on `pydantic_adapter.py`, no issues.
+  - After the last test edits: `src/tests/contracts/schema/adapters`, 205 passed.
+  - The author reports that the full test suite and `mypy` pass.
+
+  ## Notes for reviewer
+  - **This is a breaking change in behaviour.** Data or records that leave out a non-required column or key now fail validation. This affects:
+  - Dimension data without a `color` column, and probably without `description`.
+    - Provider bundles that leave out optional columns.
+  - Code that builds records from `TableSchema.to_pydantic_model` / `convert_schema_to_pydantic` without the optional keys.
+
+  Before release, check whether existing data or providers' bundles leave out optional columns. They would start failing on the client and, if the platform follows, on the platform as well.
+  - This aligns with Frictionless rather than deviating from it, so ADR 0002 needs no new entry.
+
+  <!-- described-head: 4cc8fac6c1f715dfb776ae7ef07ac5f8e9635014 -->
+
+
+
 ## v0.45.0 (2026-12-16)
 
 ### Features
