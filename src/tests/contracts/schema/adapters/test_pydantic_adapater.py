@@ -71,7 +71,7 @@ class TestNumericFieldConversion:
 
     def test_optional_field_is_required_but_accepts_none(
         self, adapter: PydanticAdapter
-    ):
+    ) -> None:
         field = IntegerField(name="year", constraints={"required": False})
         python_type, field_info = adapter._convert_numeric_field(field)
         assert python_type == int | None
@@ -195,7 +195,7 @@ class TestStringFieldConversion:
 
     def test_optional_field_is_required_but_accepts_none(
         self, adapter: PydanticAdapter
-    ):
+    ) -> None:
         field = StringField(name="country", constraints={"required": False})
         python_type, field_info = adapter._convert_string_field(field)
         assert python_type == str | None
@@ -321,7 +321,7 @@ class TestDatetimeFieldConversion:
 
     def test_optional_field_is_required_but_accepts_none(
         self, adapter: PydanticAdapter
-    ):
+    ) -> None:
         field = DateTimeField(name="created_at", constraints={"required": False})
         python_type, field_info = adapter._convert_datetime_field(field)
         assert python_type == datetime | None
@@ -494,7 +494,7 @@ class TestListFieldConversion:
 
     def test_optional_field_is_required_but_accepts_none(
         self, adapter: PydanticAdapter
-    ):
+    ) -> None:
         field = ListField(
             name="tags", itemType="string", constraints={"required": False}
         )

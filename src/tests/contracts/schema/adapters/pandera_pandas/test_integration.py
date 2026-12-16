@@ -232,7 +232,7 @@ class TestStrictMode:
 
     def test_missing_optional_column_fails_naming_it(
         self, pandera_schema: pa.DataFrameSchema, valid_df: pd.DataFrame
-    ):
+    ) -> None:
         """A field that is not required may hold nulls, but its column must be
         present."""
         with pytest.raises(pa.errors.SchemaError, match="country"):

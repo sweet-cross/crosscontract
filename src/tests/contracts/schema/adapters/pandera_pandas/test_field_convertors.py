@@ -33,20 +33,24 @@ from crosscontract.contracts.schema.fields import (
 # ---------------------------------------------------------------------------
 
 
-class TestGetKwargs:
-    """Test the shared kwargs assembly on the base converter."""
-
+class TestColumnPresenceAndNullability:
     @pytest.mark.parametrize("required", [True, False])
-    def test_every_field_is_a_column_the_data_must_contain(self, required: bool):
-        """Frictionless `required` says nothing about leaving the column out."""
+    def test_every_field_is_a_column_the_data_must_contain(
+        self, required: bool
+    ) -> None:
+        """Every field becomes a column that must be present."""
         field = StringField(name="label", constraints={"required": required})
         assert StringFieldConverter(field).convert().required is True
 
     @pytest.mark.parametrize("required", [True, False])
-    def test_only_a_non_required_field_is_nullable(self, required: bool):
-        """`required` maps to `nullable` alone."""
+    def test_only_a_non_required_field_is_nullable(self, required: bool) -> None:
+        """Only a field that is not required becomes a nullable column."""
         field = StringField(name="label", constraints={"required": required})
         assert StringFieldConverter(field).convert().nullable is not required
+
+
+class TestGetKwargs:
+    """Test the shared kwargs assembly on the base converter."""
 
     def test_name_and_dtype_are_set(self):
         field = IntegerField(name="age")

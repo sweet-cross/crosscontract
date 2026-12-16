@@ -67,6 +67,9 @@ Dimensions have the following fields:
 | `description` | Optional | String | A detailed description of the dimension entry. |
 | `color` | Optional | String | A hex color that can be used for plotting in stacked bar charts. |
 
+Every column must be present in the data. *Optional* means its values may be empty,
+not that the column may be left out.
+
 At the data level, dimensions receive more checks to ensure the hierarchy is
 consistent and valid.
 

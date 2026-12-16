@@ -134,7 +134,7 @@ class TestListFieldValidation:
         instance = Model(tags=None)
         assert instance.tags is None
 
-    def test_optional_list_must_be_present(self, make_model):
+    def test_optional_list_must_be_present(self, make_model) -> None:
         """A field that is not required may be None, but its key must be given."""
         Model = make_model(
             [
