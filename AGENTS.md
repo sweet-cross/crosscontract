@@ -126,7 +126,7 @@ The import graph runs one way — `constants`, `exceptions` ← `transformations
 - **No output from the library** (`python.md`, *Logging*): the one `print` is
   `CrossSubmitter`'s opt-in `verbose` progress.
 - **List requests send no `limit`.** The platform pages list endpoints, and a request
-  without `limit` returns every item.
+  without `limit` returns every item; list reads go through `CrossClient.get_items`.
 
 ### Naming pitfalls
 

@@ -79,7 +79,7 @@ class TestProcessingOutcome:
         assert set(FailureRow.model_fields) == row_fields | {"target", "count"}
 
     def test_rejected_outcome_parses_into_nested_models(self) -> None:
-        """Failure rows, check summaries and unclaimed rows parse at every level."""
+        """Failure rows and check summaries parse at every level."""
         response = {
             **submission_response("rejected"),
             "processing_outcome": {
@@ -112,12 +112,6 @@ class TestProcessingOutcome:
                             }
                         ],
                     },
-                    {
-                        "type": "UnclaimedRowsError",
-                        "message": "7 rows are claimed by no target",
-                        "unclaimed_rows": [{"country": "XX", "value": 1}],
-                        "unclaimed_total": 7,
-                    },
                 ]
             },
         }
@@ -125,11 +119,10 @@ class TestProcessingOutcome:
         outcome = Submission.model_validate(response).processing_outcome
 
         assert outcome is not None and outcome.errors is not None
-        target_error, unclaimed_error = outcome.errors
+        (target_error,) = outcome.errors
         assert target_error.failures is not None and target_error.checks is not None
         assert target_error.failures[0].count == 2
         assert target_error.checks[0].affected_rows == 12
-        assert unclaimed_error.unclaimed_total == 7
 
     def test_response_without_outcome_gives_none(self) -> None:
         """An upload or list response, which has no outcome, parses with `None`."""

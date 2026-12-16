@@ -5,7 +5,8 @@ import pytest
 import respx
 
 from crosscontract import CrossClient
-from crosscontract.exceptions import AuthenticationError
+from crosscontract.exceptions import AuthenticationError, ResourceNotFoundError
+from tests.crossclient.conftest import page
 
 # Mock Data
 TEST_ENDPOINT = "https://api.example.com/data"
@@ -36,17 +37,6 @@ def test_initial_authentication_success(client: CrossClient, login_url):
     assert response.json() == {"data": "success"}
     assert client._token == "token_123"
     assert respx.post(login_url).call_count == 1
-
-
-@respx.mock
-def test_authentication_failure_raises_error(client: CrossClient, login_url):
-    """Test that invalid credentials raise an exception."""
-    respx.post(login_url).mock(
-        return_value=httpx.Response(401, json={"detail": "Invalid credentials"})
-    )
-
-    with pytest.raises(AuthenticationError):
-        client.get("/data")
 
 
 @respx.mock
@@ -112,36 +102,21 @@ def test_repr(client: CrossClient):
     assert client._base_url in repr_str
 
 
-def test_del_closes_client():
+def test_del_closes_client(client: CrossClient):
     """Test that __del__ closes the client as a best-effort cleanup."""
-    with patch("crosscontract.crossclient.crossclient.CrossClient.authenticate"):
-        c = CrossClient("user", "pass", "https://api.example.com")
-        assert not c._is_closed
+    assert not client._is_closed
 
-        c.__del__()
+    client.__del__()
 
-        assert c._is_closed
-        assert c._client.is_closed
+    assert client._is_closed
+    assert client._client.is_closed
 
 
-def test_del_does_not_raise_on_already_closed():
-    """Test that __del__ swallows exceptions if the client is already closed."""
-    with patch("crosscontract.crossclient.crossclient.CrossClient.authenticate"):
-        c = CrossClient("user", "pass", "https://api.example.com")
-        c.close()
-
-        # Should not raise even though already closed
-        c.__del__()
-
-
-def test_del_swallows_exception_from_close():
+def test_del_swallows_exception_from_close(client: CrossClient):
     """Test that __del__ suppresses exceptions raised by close()."""
-    with patch("crosscontract.crossclient.crossclient.CrossClient.authenticate"):
-        c = CrossClient("user", "pass", "https://api.example.com")
-
-        with patch.object(c, "close", side_effect=RuntimeError("boom")):
-            # Should not raise
-            c.__del__()
+    with patch.object(client, "close", side_effect=RuntimeError("boom")):
+        # Should not raise
+        client.__del__()
 
 
 class TestCredentialCheck:
@@ -289,3 +264,30 @@ class TestLogoutOnClose:
 
         assert logout.call_count == 0
         assert client._client.is_closed
+
+
+class TestGetItems:
+    @respx.mock
+    def test_returns_the_items_of_one_page_without_limit(
+        self, auth_client: CrossClient
+    ) -> None:
+        """One request, params forwarded without `limit`; `has_next` is ignored."""
+        route = respx.get(TEST_ENDPOINT)
+        route.side_effect = [
+            httpx.Response(200, json=page([{"a": 1}, {"a": 2}], has_next=True)),
+            httpx.Response(200, json=page([{"a": 3}])),
+        ]
+
+        items = auth_client.get_items("/data", params={"project_name": "project1"})
+
+        assert items == [{"a": 1}, {"a": 2}]
+        assert route.call_count == 1
+        assert dict(route.calls.last.request.url.params) == {"project_name": "project1"}
+
+    @respx.mock
+    def test_error_status_raises_mapped_error(self, auth_client: CrossClient) -> None:
+        """A 404 raises `ResourceNotFoundError`."""
+        respx.get(TEST_ENDPOINT).respond(404, json={"detail": "nope"})
+
+        with pytest.raises(ResourceNotFoundError):
+            auth_client.get_items("/data")

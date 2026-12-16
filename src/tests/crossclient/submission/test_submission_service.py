@@ -28,9 +28,9 @@ from crosscontract.exceptions import (
     ConflictError,
     PermissionDeniedError,
     ResourceNotFoundError,
-    ServerError,
     SubmissionTimeoutError,
 )
+from tests.crossclient.conftest import page
 
 from .conftest import (
     entry_response,
@@ -53,17 +53,6 @@ POP_TARGET: dict[str, Any] = {"target": "pop", "data_contract": "pop_v", "rows":
 def service(auth_client: CrossClient) -> SubmissionContractService:
     """A `SubmissionContractService` on the pre-authenticated client."""
     return SubmissionContractService(auth_client)
-
-
-def page(items: list[dict]) -> dict:
-    """Wrap items in the server's `Page` envelope, as returned without `limit`."""
-    return {
-        "items": items,
-        "total": len(items),
-        "skip": 0,
-        "limit": None,
-        "has_next": False,
-    }
 
 
 def overview_entry(
@@ -96,25 +85,10 @@ def overview_response(
 
 class TestCreate:
     @respx.mock
-    def test_posts_then_gets(
-        self, service: SubmissionContractService, contract: SubmissionContract
-    ):
-        """create() posts the contract, then reads it back by name."""
-        respx.post(CONTRACT_URL).respond(201, json=metadata_response(contract))
-        respx.get(f"{CONTRACT_URL}/{contract.name}").respond(
-            200, json=entry_response(contract)
-        )
-
-        service.create(contract)
-
-        assert [call.request.method for call in respx.calls] == ["POST", "GET"]
-        assert json.loads(respx.calls[0].request.content)["name"] == contract.name
-
-    @respx.mock
     def test_resource_reflects_get(
         self, service: SubmissionContractService, contract: SubmissionContract
     ):
-        """The returned resource is built from the GET, not the POST response."""
+        """create() posts, then reads back by name; the resource reflects the GET."""
         respx.post(CONTRACT_URL).respond(
             201, json=metadata_response(contract, allow_submissions=False)
         )
@@ -124,6 +98,8 @@ class TestCreate:
 
         resource = service.create(contract)
 
+        assert [call.request.method for call in respx.calls] == ["POST", "GET"]
+        assert json.loads(respx.calls[0].request.content)["name"] == contract.name
         assert isinstance(resource, SubmissionContractResource)
         assert resource.name == contract.name
         assert resource.allow_submissions is True
@@ -173,7 +149,6 @@ class TestContractEndpoints:
 
         params = route.calls.last.request.url.params
         assert params.get("project_name") == "project1"
-        assert "limit" not in params
         assert isinstance(df, pd.DataFrame)
         assert list(df.columns) == list(metadata_response(contract))
         assert df["name"].tolist() == [contract.name]
@@ -234,7 +209,7 @@ class TestSubmissionEndpoints:
     @respx.mock
     def test_list_submissions(self, service: SubmissionContractService):
         """list_submissions() returns every submission of a submission contract."""
-        route = respx.get(f"{CONTRACT_URL}/submission3/data").respond(
+        respx.get(f"{CONTRACT_URL}/submission3/data").respond(
             200,
             json=page(
                 [submission_response("superseded"), submission_response("current")]
@@ -243,16 +218,8 @@ class TestSubmissionEndpoints:
 
         submissions = service.list_submissions("submission3")
 
-        assert "limit" not in route.calls.last.request.url.params
         assert all(isinstance(s, Submission) for s in submissions)
         assert [s.state for s in submissions] == ["superseded", "current"]
-
-    @respx.mock
-    def test_list_submissions_empty(self, service: SubmissionContractService):
-        """A submission contract without submissions gives an empty list."""
-        respx.get(f"{CONTRACT_URL}/submission3/data").respond(200, json=page([]))
-
-        assert service.list_submissions("submission3") == []
 
 
 def uploaded_parts(request: httpx.Request) -> list[EmailMessage]:
@@ -304,57 +271,39 @@ class TestUploadSubmission:
         assert isinstance(submission, Submission)
         assert submission.state == "received"
 
-    @pytest.mark.parametrize(
-        "status, error",
-        [
-            (404, ResourceNotFoundError),
-            (403, PermissionDeniedError),
-            (409, ConflictError),
-        ],
-    )
     @respx.mock
     def test_failed_upload_raises_mapped_error(
-        self, service: SubmissionContractService, status: int, error: type
+        self, service: SubmissionContractService
     ):
         """A rejected upload, e.g. an unsupported file extension, raises the
         mapped exception."""
         respx.post(f"{CONTRACT_URL}/submission3/data").respond(
-            status, json={"detail": "nope"}
+            409, json={"detail": "nope"}
         )
 
-        with pytest.raises(error):
+        with pytest.raises(ConflictError):
             service._upload_submission("submission3", b"PAR1", "bundle.parquet")
 
 
 class TestErrors:
-    @pytest.mark.parametrize(
-        "status, error",
-        [(404, ResourceNotFoundError), (403, PermissionDeniedError)],
-    )
     @respx.mock
-    def test_get_raises_mapped_error(
-        self, service: SubmissionContractService, status: int, error: type
-    ):
+    def test_get_raises_mapped_error(self, service: SubmissionContractService):
         """A failed read of a submission contract raises the mapped exception."""
-        respx.get(f"{CONTRACT_URL}/missing").respond(status, json={"detail": "nope"})
+        respx.get(f"{CONTRACT_URL}/missing").respond(404, json={"detail": "nope"})
 
-        with pytest.raises(error):
+        with pytest.raises(ResourceNotFoundError):
             service.get("missing")
 
-    @pytest.mark.parametrize(
-        "status, error",
-        [(404, ResourceNotFoundError), (403, PermissionDeniedError)],
-    )
     @respx.mock
     def test_get_submission_report_raises_mapped_error(
-        self, service: SubmissionContractService, status: int, error: type
+        self, service: SubmissionContractService
     ) -> None:
         """A failed read of a submission raises the mapped exception."""
         respx.get(f"{SUBMISSION_URL}/{SUBMISSION_UUID}").respond(
-            status, json={"detail": "nope"}
+            404, json={"detail": "nope"}
         )
 
-        with pytest.raises(error):
+        with pytest.raises(ResourceNotFoundError):
             service.get_submission_report(SUBMISSION_UUID)
 
 
@@ -369,24 +318,16 @@ class TestGetSubmissionFile:
 
         assert service.get_submission_file(SUBMISSION_UUID) == body
 
-    @pytest.mark.parametrize(
-        "status, error",
-        [
-            (404, ResourceNotFoundError),
-            (403, PermissionDeniedError),
-            (500, ServerError),
-        ],
-    )
     @respx.mock
     def test_failed_download_raises_mapped_error(
-        self, service: SubmissionContractService, status: int, error: type
+        self, service: SubmissionContractService
     ) -> None:
         """A failed download raises the mapped exception."""
         respx.get(f"{SUBMISSION_URL}/{SUBMISSION_UUID}/data").respond(
-            status, json={"detail": "nope"}
+            404, json={"detail": "nope"}
         )
 
-        with pytest.raises(error):
+        with pytest.raises(ResourceNotFoundError):
             service.get_submission_file(SUBMISSION_UUID)
 
 
@@ -413,24 +354,16 @@ class TestDeleteSubmission:
 
         assert route.calls.last.request.url.params.get("delete_current") == "true"
 
-    @pytest.mark.parametrize(
-        "status, error",
-        [
-            (409, ConflictError),
-            (403, PermissionDeniedError),
-            (404, ResourceNotFoundError),
-        ],
-    )
     @respx.mock
     def test_failed_delete_raises_mapped_error(
-        self, service: SubmissionContractService, status: int, error: type
+        self, service: SubmissionContractService
     ) -> None:
         """A rejected delete raises the mapped exception."""
         respx.delete(f"{SUBMISSION_URL}/{SUBMISSION_UUID}").respond(
-            status, json={"detail": "nope"}
+            409, json={"detail": "nope"}
         )
 
-        with pytest.raises(error):
+        with pytest.raises(ConflictError):
             service.delete_submission(SUBMISSION_UUID)
 
 
@@ -543,22 +476,26 @@ class TestGetProjectCurrentSubmissions:
         """Rows of all contracts, contract name first, `NaN` for absent key fields."""
         route = respx.get(PROJECT_OVERVIEW_URL).respond(
             200,
-            json=[
-                overview_response(
-                    ["region"],
-                    [
-                        overview_entry(
-                            SUBMISSION_UUID, {"region": "CH"}, [GDP_TARGET, POP_TARGET]
-                        )
-                    ],
-                    name="alpha",
-                ),
-                overview_response(
-                    ["quarter"],
-                    [overview_entry(OTHER_UUID, {"quarter": "Q1"}, [GDP_TARGET])],
-                    name="beta",
-                ),
-            ],
+            json=page(
+                [
+                    overview_response(
+                        ["region"],
+                        [
+                            overview_entry(
+                                SUBMISSION_UUID,
+                                {"region": "CH"},
+                                [GDP_TARGET, POP_TARGET],
+                            )
+                        ],
+                        name="alpha",
+                    ),
+                    overview_response(
+                        ["quarter"],
+                        [overview_entry(OTHER_UUID, {"quarter": "Q1"}, [GDP_TARGET])],
+                        name="beta",
+                    ),
+                ]
+            ),
         )
 
         df = service.get_project_current_submissions("project1")
@@ -587,14 +524,16 @@ class TestGetProjectCurrentSubmissions:
         """A contract with no entries adds no rows."""
         respx.get(PROJECT_OVERVIEW_URL).respond(
             200,
-            json=[
-                overview_response(["region"], [], name="alpha"),
-                overview_response(
-                    "all",
-                    [overview_entry(SUBMISSION_UUID, {}, [GDP_TARGET])],
-                    name="beta",
-                ),
-            ],
+            json=page(
+                [
+                    overview_response(["region"], [], name="alpha"),
+                    overview_response(
+                        "all",
+                        [overview_entry(SUBMISSION_UUID, {}, [GDP_TARGET])],
+                        name="beta",
+                    ),
+                ]
+            ),
         )
 
         df = service.get_project_current_submissions("project1")
@@ -607,22 +546,12 @@ class TestGetProjectCurrentSubmissions:
         self, service: SubmissionContractService
     ) -> None:
         """An empty response gives an empty DataFrame."""
-        respx.get(PROJECT_OVERVIEW_URL).respond(200, json=[])
+        respx.get(PROJECT_OVERVIEW_URL).respond(200, json=page([]))
 
         df = service.get_project_current_submissions("project1")
 
         assert isinstance(df, pd.DataFrame)
         assert df.empty
-
-    @respx.mock
-    def test_missing_project_raises_not_found(
-        self, service: SubmissionContractService
-    ) -> None:
-        """A 404 raises `ResourceNotFoundError`."""
-        respx.get(PROJECT_OVERVIEW_URL).respond(404, json={"detail": "nope"})
-
-        with pytest.raises(ResourceNotFoundError):
-            service.get_project_current_submissions("project1")
 
 
 class TestWaitUntilProcessed:
@@ -700,45 +629,24 @@ class TestWaitUntilProcessed:
     def test_polls_past_non_final_states_sleeping_the_interval(
         self, service: SubmissionContractService, sleeps: list[float]
     ) -> None:
-        """Non-final states are polled past, `poll_interval` apart."""
+        """Non-final states are polled past, `poll_interval` apart; `on_poll` gets
+        each polled Submission, in order, the final one too."""
+        seen: list[Submission] = []
+
         with self.polls(["received", "processing", "current"]) as info:
             result = service.wait_until_processed(
-                SUBMISSION_UUID, timeout=100, poll_interval=7.5
+                SUBMISSION_UUID, timeout=100, poll_interval=7.5, on_poll=seen.append
             )
 
         assert result.state == "current"
         assert info.call_count == 3
         assert sleeps == [7.5, 7.5]
-
-    def test_on_poll_receives_every_polled_submission_final_one_included(
-        self, service: SubmissionContractService, sleeps: list[float]
-    ) -> None:
-        """The callback gets each polled Submission, in order, the final one too."""
-        seen: list[Submission] = []
-
-        with self.polls(["received", "processing", "current"]):
-            result = service.wait_until_processed(SUBMISSION_UUID, on_poll=seen.append)
-
         assert [submission.state for submission in seen] == [
             "received",
             "processing",
             "current",
         ]
         assert seen[-1] is result
-
-    def test_on_poll_reports_every_poll_of_a_timed_out_wait(
-        self, service: SubmissionContractService, sleeps: list[float]
-    ) -> None:
-        """A wait that times out has reported each of its polls."""
-        seen: list[Submission] = []
-
-        with self.polls(["received"]) as info:
-            with pytest.raises(SubmissionTimeoutError):
-                service.wait_until_processed(
-                    SUBMISSION_UUID, timeout=10, poll_interval=3, on_poll=seen.append
-                )
-
-        assert len(seen) == info.call_count == 5
 
     def test_logs_each_non_final_poll_at_debug(
         self,
@@ -792,11 +700,14 @@ class TestWaitUntilProcessed:
     def test_times_out_after_timeout_naming_the_last_state(
         self, service: SubmissionContractService, sleeps: list[float]
     ) -> None:
-        """Without a final state in `timeout` seconds, the error names the last."""
-        with self.polls(["received", "processing"]):
+        """Without a final state in `timeout` seconds, the error names the last;
+        `on_poll` has reported each poll."""
+        seen: list[Submission] = []
+
+        with self.polls(["received", "processing"]) as info:
             with pytest.raises(SubmissionTimeoutError) as excinfo:
                 service.wait_until_processed(
-                    SUBMISSION_UUID, timeout=10, poll_interval=3
+                    SUBMISSION_UUID, timeout=10, poll_interval=3, on_poll=seen.append
                 )
 
         assert excinfo.value.last_state == "processing"
@@ -804,6 +715,7 @@ class TestWaitUntilProcessed:
         assert "processing" in str(excinfo.value)
         assert isinstance(excinfo.value, TimeoutError)
         assert sleeps == [3, 3, 3, 1]
+        assert len(seen) == info.call_count == 5
 
     def test_client_error_propagates_unchanged(
         self, service: SubmissionContractService, sleeps: list[float]

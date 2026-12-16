@@ -239,6 +239,10 @@ class CrossSubmitter:
                 strings and integers. With `validate=True` this is raised
                 before anything is uploaded; cast the column to one type
                 before submitting.
+            ValidationError: The platform refused the bundle at upload, e.g.
+                because rows are claimed by no target; `to_list()` gives the
+                refused routing values with their row counts. With
+                `validate=True` such a bundle is caught before the upload.
             CrossClientError: A request to the platform failed, e.g.
                 `ResourceNotFoundError` if no submission contract is stored
                 under `name`, or `PermissionDeniedError` if the caller may not

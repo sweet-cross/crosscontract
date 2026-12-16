@@ -89,11 +89,11 @@ class SubmissionContractService:
             CrossClientError: If the request fails, e.g. `ResourceNotFoundError`
                 if the project does not exist.
         """
-        response = self._client.get(
-            f"{self._route}/contract", params={"project_name": project_name}
+        return pd.DataFrame(
+            self._client.get_items(
+                f"{self._route}/contract", params={"project_name": project_name}
+            )
         )
-        raise_from_response(response)
-        return pd.DataFrame(response.json()["items"])
 
     def delete(self, name: str) -> None:
         """Delete a submission contract by name.
@@ -262,9 +262,8 @@ class SubmissionContractService:
             CrossClientError: If the request fails, e.g. `ResourceNotFoundError`
                 if no submission contract of that name exists.
         """
-        response = self._client.get(f"{self._route}/contract/{name}/data")
-        raise_from_response(response)
-        return [Submission.model_validate(item) for item in response.json()["items"]]
+        items = self._client.get_items(f"{self._route}/contract/{name}/data")
+        return [Submission.model_validate(item) for item in items]
 
     def get_current_submissions(self, name: str) -> pd.DataFrame:
         """Get the current Submissions of a submission contract, one row per target.
@@ -315,18 +314,17 @@ class SubmissionContractService:
             CrossClientError: If the request fails, e.g. `ResourceNotFoundError`
                 if the project does not exist.
         """
-        response = self._client.get(
+        overviews = self._client.get_items(
             f"{self._client._base_url}{self._api_version_prefix}"
             f"/project/{project_name}/submissions/overview"
         )
-        raise_from_response(response)
         return pd.DataFrame(
             [
                 {
                     "submission_contract_name": overview["submission_contract_name"],
                     **row,
                 }
-                for overview in response.json()
+                for overview in overviews
                 for row in self._extract_submission_rows(overview)
             ]
         )
@@ -382,6 +380,9 @@ class SubmissionContractService:
             Submission: The created submission, in state `received`.
 
         Raises:
+            ValidationError: The platform refused the bundle, e.g. because rows
+                are claimed by no target; `to_list()` gives the refused routing
+                values with their row counts.
             CrossClientError: If the request fails, e.g. `PermissionDeniedError`
                 if the caller may not submit to the contract's project, or
                 `ResourceNotFoundError` if no submission contract of that name

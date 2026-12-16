@@ -63,9 +63,7 @@ class ContractService:
             pd.DataFrame: DataFrame containing contract overviews.
         """
         endpoint = f"{self._route}metadata"
-        response = self._client.get(endpoint)
-        raise_from_response(response)
-        df = pd.DataFrame(response.json())
+        df = pd.DataFrame(self._client.get_items(endpoint))
         return df
 
     def get_list(
@@ -88,12 +86,9 @@ class ContractService:
         params: dict[str, Any] = {}
         if contract_type:
             params["contract_type"] = contract_type
-        response = self._client.get(endpoint, params=params or None)
-        raise_from_response(response)
-        json_body = response.json()
+        items = self._client.get_items(endpoint, params=params or None)
         return {
-            item["name"]: ContractResource.from_response(self, item)
-            for item in json_body
+            item["name"]: ContractResource.from_response(self, item) for item in items
         }
 
     def get(self, name: str) -> ContractResource:
