@@ -86,8 +86,38 @@ class TestValidateSubmissionSequence:
         assert "t_year" in str(exc_info.value)
 
 
+class TestValidateBundle:
+    """Steps 1 and 2 on their own, without a resolver."""
+
+    def test_a_conforming_bundle_passes(self, contract, full_bundle) -> None:
+        """No resolver is needed and nothing is returned."""
+        assert SubmissionHandler(contract, full_bundle).validate_bundle() is None
+
+    def test_a_schema_violation_stops_before_the_unclaimed_rows(self, contract) -> None:
+        """Step 1 fails, so step 2 is not attempted."""
+        handler = SubmissionHandler(contract, bundle((None, "CH", 2020, 1.0)))
+        with patch.object(SubmissionHandler, "unclaimed_rows") as unclaimed_rows:
+            with pytest.raises(SchemaValidationError):
+                handler.validate_bundle()
+        unclaimed_rows.assert_not_called()
+
+    def test_unclaimed_rows_raise_with_the_rows(self, contract) -> None:
+        """Step 2 fails, carrying the rows no target claims."""
+        df = bundle(("a", "CH", 2020, 1.0), ("b", "DE", 2020, 2.0))
+        with pytest.raises(UnclaimedRowsError) as exc_info:
+            SubmissionHandler(contract, df).validate_bundle()
+        pd.testing.assert_frame_equal(exc_info.value.unclaimed_rows, df.iloc[[1]])
+
+    @pytest.mark.parametrize("lazy", [True, False])
+    def test_step_one_gets_only_lazy(self, contract, full_bundle, lazy: bool) -> None:
+        """No resolver and no stored-value check reach the schema step."""
+        with patch.object(SubmissionContract, "validate_data") as validate_data:
+            SubmissionHandler(contract, full_bundle).validate_bundle(lazy=lazy)
+        assert validate_data.call_args.kwargs == {"lazy": lazy}
+
+
 class TestFlagForwarding:
-    """The three flags reach both step 1 and step 3, unchanged."""
+    """The flags reach step 3 unchanged."""
 
     @pytest.fixture
     def steps(self):
@@ -100,9 +130,11 @@ class TestFlagForwarding:
         ):
             yield validate_data, validate_targets
 
-    def test_defaults_reach_both_steps(self, contract, full_bundle, resolver, steps):
+    def test_defaults_reach_step_three(
+        self, contract, full_bundle, resolver, steps
+    ) -> None:
         """Only the stored primary keys are left unchecked by default."""
-        validate_data, validate_targets = steps
+        _, validate_targets = steps
         SubmissionHandler(contract, full_bundle).validate_submission(resolver)
         expected = {
             "resolver": resolver,
@@ -111,13 +143,12 @@ class TestFlagForwarding:
             "check_dimension_granularity": True,
             "lazy": True,
         }
-        assert validate_data.call_args.kwargs == expected
         assert validate_targets.call_args.kwargs == expected
 
-    def test_explicit_flags_reach_both_steps(
+    def test_explicit_flags_reach_step_three(
         self, contract, full_bundle, resolver, steps
-    ):
-        validate_data, validate_targets = steps
+    ) -> None:
+        _, validate_targets = steps
         SubmissionHandler(contract, full_bundle).validate_submission(
             resolver,
             check_existing_primary_key=True,
@@ -132,7 +163,6 @@ class TestFlagForwarding:
             "check_dimension_granularity": False,
             "lazy": False,
         }
-        assert validate_data.call_args.kwargs == expected
         assert validate_targets.call_args.kwargs == expected
 
     def test_the_bundle_reaches_step_one_unchanged(

@@ -30,7 +30,8 @@ class SubmissionHandler:
 
     `validate_submission` runs the full check of a delivered bundle: the bundle
     itself, its unclaimed rows, and every target, stopping at the first step
-    that fails.
+    that fails. `validate_bundle` runs the first two steps on their own,
+    without a resolver.
 
     A target's contract arrives from the caller, either handed over directly or
     through a `ContractResolver`; the handler never constructs one. With a
@@ -353,6 +354,50 @@ class SubmissionHandler:
             raise TargetValidationError(errors)
         return validated_data
 
+    def validate_bundle(self, lazy: bool = True) -> None:
+        """Validate the bundle itself: its schema, then its unclaimed rows.
+
+        Runs the first two steps of `validate_submission` on their own:
+
+        1. the bundle against the submission contract's own `tableschema`,
+        2. the bundle for rows that no target claims,
+
+        stopping at the first failure. Needs no resolver, as nothing is
+        compared against stored values. The targets are not validated; use
+        `validate_targets` or `validate_submission` for that.
+
+        Args:
+            lazy (bool): If True, collect all of step 1's validation errors and
+                raise them together. If False, raise the first error
+                encountered. Defaults to True.
+
+        Raises:
+            SchemaValidationError: Step 1. The bundle does not satisfy the
+                submission contract's own schema. Unclaimed rows are not
+                checked.
+            UnclaimedRowsError: Step 2. The bundle holds rows no target claims,
+                which extraction would silently drop. Carries the rows.
+            KeyError: A column named by a target's `filters` is absent from the
+                bundle and its field is not `required`.
+
+        Examples:
+            ```python
+            handler = SubmissionHandler(contract, bundle)
+            try:
+                handler.validate_bundle()
+            except UnclaimedRowsError as e:
+                print(e.to_pandas())  # the rows no target claims
+            ```
+        """
+        # the coerced frame is discarded: targets are extracted from the bundle
+        # as delivered, since a coerced value could change which target claims
+        # a row
+        self.contract.validate_data(self.bundle, lazy=lazy)
+
+        unclaimed_rows = self.unclaimed_rows()
+        if not unclaimed_rows.empty:
+            raise UnclaimedRowsError(unclaimed_rows)
+
     def validate_submission(
         self,
         resolver: ContractResolver,
@@ -369,8 +414,9 @@ class SubmissionHandler:
         2. the bundle for rows that no target claims,
         3. each target's extracted data against the contract it names.
 
-        Step 3 reads the contracts the targets name, and the values already
-        stored under them, through `resolver`.
+        Steps 1 and 2 are `validate_bundle`. Step 3 reads the contracts the
+        targets name, and the values already stored under them, through
+        `resolver`.
 
         By default the stored primary keys are not checked, because a
         submission replaces the rows stored under its `replace_key`. Duplicated
@@ -432,20 +478,8 @@ class SubmissionHandler:
                 platform, a read failed. A contract or its stored data being
                 unreadable surfaces here rather than as a validation failure.
         """
-        # validate the full bundle
-        _ = self.contract.validate_data(
-            self.bundle,
-            resolver=resolver,
-            check_existing_primary_key=check_existing_primary_key,
-            check_existing_foreign_key=check_existing_foreign_key,
-            check_dimension_granularity=check_dimension_granularity,
-            lazy=lazy,
-        )
-
-        # check whether there are unclaimed rows
-        unclaimed_rows = self.unclaimed_rows()
-        if not unclaimed_rows.empty:
-            raise UnclaimedRowsError(unclaimed_rows)
+        # steps 1 and 2
+        self.validate_bundle(lazy=lazy)
 
         # validate each target
         return self.validate_targets(
