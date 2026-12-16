@@ -53,9 +53,6 @@ class BaseFieldConverter(ABC, Generic[T]):
             "coerce": True,  # Ensure the column is coerced to the correct dtype
         }
 
-        if not kwargs["required"]:
-            kwargs["nullable"] = True
-
         return kwargs
 
     def convert(self) -> pa.Column:
