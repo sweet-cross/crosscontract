@@ -14,7 +14,7 @@ The read layer is renamed: the class is `CrossReader`, and the domain term is **
 behaviour of its own. Its deprecation warning comes separately (#132).
 
 The top level now reads `contracts/`, `transformations/`, `exceptions/`, `handlers/`,
-`crossclient/` and `services/`, and the import graph ends `… ← crossclient ← services`.
+`crossclient/` and `services/`, and `services/` tops the import graph AGENTS.md gives.
 
 ## Why
 
@@ -54,9 +54,6 @@ satisfies a `CrossReader` hint. `CrossViewer`, after the backend's Viewer role, 
   exports only its own names; the others come from their home packages
   (`contracts`, `handlers`, `exceptions`, `crossclient`) or from the root.
 - **`create_data_package` is not exported from the root.** Import it from
-  `crosscontract.services`. Its first parameter keeps the name `registry` and is typed
-  `CrossReader`.
-- **Nothing imports `services/`** except the root `__init__.py`. Inside it,
-  `package_creator/` imports `reader/`.
+  `crosscontract.services`.
 - **Older ADRs keep the old paths.** ADRs 0003, 0007 and 0010–0012 name `registry/`,
   `submission/` and `release/` as they were when written.

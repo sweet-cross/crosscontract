@@ -121,8 +121,8 @@ its usual meaning would be a silent correctness bug, not a feature.
   A bundle primary key expressed something real — each delivered row is a distinct
   observation. That is now the target contracts' business: because the routing column is
   itself part of any identifying key, duplicated rows always land in the same target and
-  are caught by that contract's own primary key, which is checked within the target's
-  rows whatever the key flags say. But only if the target declares one: a target without
+  are caught by that contract's own primary key, which is always checked (ADR 0006).
+  But only if the target declares one: a target without
   a primary key has no duplicate detection anywhere in the pipeline.
 
   External foreign keys go too, though they resolve to contracts that do exist and the

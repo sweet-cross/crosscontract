@@ -40,18 +40,13 @@ enforces.
 ## Consequences worth knowing
 
 - **The submitter validates nothing itself.** It passes the Submission contract's name
-  through to the **Client**, and the **Submission handler** runs the whole **Submission
-  validation** and owns the policy between its steps: a failed bundle stops the run, and
-  **Unclaimed rows** raise `UnclaimedRowsError` (ADR 0011). Whether rows claimed by more
-  than one target need a rule of their own stays open.
+  through to the **Client**; the **Submission handler** runs the **Submission validation**
+  (ADR 0011). Whether rows claimed by more than one target need a rule of their own stays
+  open.
 - **Extraction runs on the bundle as delivered, never on the coerced frame** returned by
   step 1. `submit` uploads the original bundle and the platform re-runs extraction on it,
   so a local pass over a locally-coerced frame would answer a question about data the
   platform never sees. Coercion can also change routing, since **Target** filters match a
-  column's string form.
-- **`check_existing_foreign_key` defaults to `True` here**, as on the **Submission
-  handler**, against the `False` on `validate_data` and the client's
-  `validate_dataframe`. That `False` exists because a **Contract resolver** is optional
-  there; on the submitter one always exists, so the justifying condition is absent.
-  `check_existing_primary_key` defaults to `False`, for the reason ADR 0011 gives; the
-  primary key is still checked within each target's rows.
+  column's string form (ADR 0014).
+- **The key flags default differently for a submission**; ADR 0011 gives the defaults and
+  why.

@@ -30,11 +30,7 @@ soon as either side was imported first.
 The registry already shows the shape that avoids this. `CrossRegistry` sits on top of a
 `CrossClient`, which works on `CrossContract`s defined in `contracts/`, below both. Moving
 the submission specs to `contracts/` gives the write side the same layers, and the import
-graph runs one way:
-
-```
-constants ← transformations ← contracts ← crossclient ← submission
-```
+graph runs one way (AGENTS.md, *Import graph*).
 
 ADR 0004 kept the specs out of `contracts/` because extraction there, importing
 `transformations`, would have closed a cycle with `transformations` importing

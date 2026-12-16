@@ -31,7 +31,7 @@ server-side data packages.
 
 - **The old module path is gone.** `crosscontract.release.data_package.release_specification`
   is removed with no shim. Both specs are importable from `crosscontract.contracts` and
-  `crosscontract.contracts.release`, not from the root `crosscontract`. `DataInstructions`
-  is exported only from `crosscontract.contracts.release`.
+  `crosscontract.contracts.release`, `DataInstructions` only from the latter; ADR 0013
+  says what the root exports.
 - **`release/` still imports `registry/`.** Only the spec became independent of the client;
   building a **Data Package** still needs a live **Reader**.

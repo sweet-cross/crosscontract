@@ -93,9 +93,9 @@ syncs the environment by itself. If a change needs a new dependency, say which a
 The root `crosscontract/__init__.py` exposes only `CrossClient`, `CrossReader`,
 `CrossRegistry`, `CrossSubmitter`, `CrossContract` and `SubmissionContract`; everything
 else is imported from its subpackage, and each `services/` subpackage exports only its
-own names. `_standards/` and `_helpers/` are not re-exported. `CrossRegistry` is the
-former name of `CrossReader`, kept as a plain subclass; code inside the package uses
-`CrossReader` only.
+own names (ADR 0013). `_standards/` and `_helpers/` are not re-exported. `CrossRegistry`
+is the former name of `CrossReader`, kept as a plain subclass; code inside the package
+uses `CrossReader` only.
 
 ### Import graph
 
@@ -119,8 +119,8 @@ The import graph runs one way — `constants`, `exceptions` ← `transformations
   without instantiating.
 - **Only the empty cell is missing.** The CSV and Excel readers use `NA_VALUES` from
   `handlers/readers/constants.py`, so text such as `"NA"` stays a string.
-- **No output from the library.** The one `print` is `CrossSubmitter`'s opt-in
-  `verbose` progress; `crossclient/` only logs.
+- **No output from the library** (`python.md`, *Logging*): the one `print` is
+  `CrossSubmitter`'s opt-in `verbose` progress.
 - **List requests send no `limit`.** The platform pages list endpoints, and a request
   without `limit` returns every item.
 

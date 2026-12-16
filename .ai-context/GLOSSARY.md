@@ -64,7 +64,7 @@ _Avoid_: server, backend, API (when meaning the platform as a whole)
 The consumer-facing, **read-only** access layer: name a **Contract** and get a
 **Variable** back with its **Dimensions** resolved, labelled, and ready to aggregate.
 `CrossReader` in code.
-_Avoid_: Registry (the former name; `CrossRegistry` remains as a subclass of `CrossReader`)
+_Avoid_: Registry
 
 **Client**:
 The lower-level access layer to the **CROSS platform**, offering every operation the
@@ -111,7 +111,7 @@ validation**), dependency check
 **Data validation**:
 Tabular data checked against a **Contract** — types, constraints, and keys. Meaningful
 without a **Contract resolver**, which is required only to check against **Existing
-values**; without one, the primary key is still checked *within* the data at hand.
+values**. See ADR 0005 and ADR 0006.
 _Avoid_: schema validation, dataframe validation
 
 **Contract resolver**:
@@ -157,11 +157,7 @@ _Avoid_: compound check, aggregate check
 
 **Derivation**:
 Turning a **Schema** into the checks a **Data validation** runs, in one place, taking the
-**Existing values** as optional inputs. A caller supplies values, never checks, so it can
-inform a check but cannot weaken one it has asked for. Supplying nothing for a group of
-keys leaves those checks out entirely; supplying an empty collection runs them with
-nothing to compare against. A foreign key to another **Contract** left without values of
-its own stays out.
+**Existing values** as optional inputs. See ADR 0006.
 _Avoid_: assembly, check building
 
 ### Roles
@@ -280,7 +276,7 @@ _Avoid_: file descriptor, dataset (when meaning the bound resource)
 **Data specification**:
 The file-binding part a bare **Contract** lacks — `path`, `format` (`csv` | `parquet`),
 `encoding`, and the derived `profile` — that turns a **Contract** into a **Data Resource**.
-`format` is chosen; `path` and `profile` are derived from it.
+See ADR 0003.
 
 **Data Package**:
 A bundle of **Data Resources** plus package-level metadata, distributed as a single zip
@@ -290,9 +286,7 @@ plus its data files, written to disk as a zip.
 **Release adapter**:
 The translation from CROSS **Contracts** to a Frictionless **Data Package**: it fetches
 each resource's data through the **Reader**, as the **Release spec** says, and emits
-Frictionless descriptors. Resource descriptive metadata **overrides** the contract's
-defaults field-by-field; package metadata is **authored** wholesale (a package has no
-contract to default from).
+Frictionless descriptors. See ADR 0003.
 _Avoid_: export, dump, builder (when meaning the whole adapter)
 
 **Release spec**:
@@ -354,30 +348,22 @@ _Avoid_: template, base, mixin (each implies composition, which is deliberately 
 **Target**:
 One entry in **Extraction instructions**, identified by its **name**: which rows to take
 from the bundle, the **Transformations** to apply to them, and the name of the
-**Contract** the result is validated against. Where the rows to take are not stated
-explicitly, they default to those whose **Routing column** holds the target's name — the
-one place in this language where an identifier doubles as data. A target's name carries
-no pattern and no maximum length, unlike a **Contract**'s: it identifies the target
-inside its own spec and never leaves it. Exactly one target per contract — a contract is
-never fed twice — though several targets may take the same rows and reshape them
-differently.
+**Contract** the result is validated against. See ADR 0004.
 _Avoid_: output, destination, extractor (say **Submission handler** for the executor)
 
 **Routing column**:
-The bundle column whose value selects a **Target**, conventionally `variable`, required
-and string-typed. When a **Target** omits its `filters`, they default to a single filter
-on this column. Its permitted values are *not* derivable from the targets — a target may
-constrain other columns entirely and never mention this one. Whether every row reaches a
-target is answered against data instead; see **Unclaimed rows**.
+The bundle column, conventionally `variable`, whose value selects a **Target** that
+states no filters of its own. Whether every row reaches a target is answered against
+data; see **Unclaimed rows** and ADR 0004.
 _Avoid_: discriminator (reserved for the `type` / `table_type` tags of the pydantic
 unions), variable column
 
 **Unclaimed rows**:
 The rows of a submitted bundle that no **Target**'s filters match, and which extraction
 would therefore silently drop. A property of the **bundle**, not of any one **Target** —
-so it is asked for on its own and is no part of the target step of a **Submission
-validation**; a **Submission validation** treats them as an error. Rows claimed by
-*more* than one target are legal and a separate question; they have no term yet.
+so it is asked for on its own, not as part of any target's check; see ADR 0011 for how a
+**Submission validation** treats them. Rows claimed by *more* than one target are legal
+and a separate question; they have no term yet.
 _Avoid_: leftover, unpacked, orphan rows, unrouted, uncovered
 
 **Submission handler**:
@@ -391,13 +377,9 @@ through a **Contract resolver**.
 _Avoid_: extractor, processor, pipeline
 
 **Submission validation**:
-The check of a delivered bundle, in three steps that stop at the first failure: the
-bundle as a whole against the **Submission contract**'s own **Schema**, then its
-**Unclaimed rows**, then each extracted **Target** against the **Contract** it names. The
-first step is an ordinary **Data validation** and needs nothing from the platform, since
-a bundle schema declares no keys. By default the targets' primary keys are not compared
-with the **Existing values**, because a submission replaces the rows stored under its
-`replace_key`; keys duplicated or missing within the data are caught either way.
+The check of a delivered bundle: the bundle as a whole against the **Submission
+contract**'s own **Schema**, its **Unclaimed rows**, and each extracted **Target** against
+the **Contract** it names. See ADR 0011.
 _Avoid_: bundle validation for the whole (it names only the first step — which is the
 right name for that step alone), submission check
 
@@ -440,23 +422,14 @@ right name for that step alone), submission check
 - The **Client** and the **CROSS platform** each provide a **Contract resolver**. A
   **Data provider** validates through the client before submitting; the platform
   re-validates authoritatively on ingest.
-- A **Data validation** runs the checks a single **Derivation** produces from the
-  **Schema**. The caller passes **Existing values**, never checks, so it can inform a
-  check but cannot weaken one it has asked for.
 - A **Contract resolver** supplies Contracts that hold data; it never supplies a
   **Submission contract**, which is stored apart and holds no data of its own.
-- Validating a **Contract**'s data always checks its primary key within the data: data
-  with a duplicated or missing key is never valid. Comparing the key against **Existing
-  values** is opt-in. The foreign-key checks are opt-in as a whole: a caller that supplies
-  no values for them leaves them out. A **Dimension**'s invariants and the field
-  constraints run either way, needing nothing from outside the data.
 - A **Submission contract** is a **Contract** whose **Schema** describes a delivered
   bundle, plus **Extraction instructions**. Its **Contract type** is **Submission**,
   which maps to the **General** **Table type**.
 - **Extraction instructions** hold a **Routing column**, zero or more **Transformation
   profiles**, and one **Target** per extracted dataset. Each **Target** names the
-  **Contract** its output is validated against and never resolves it; one contract is fed
-  by exactly one target.
+  **Contract** its output is validated against and never resolves it.
 - Submission is the ingress mirror of the **Release adapter**: release turns
   **Contracts** into a **Data Package** for distribution, submission describes a
   delivered bundle and how it splits back into per-contract datasets. Both name
@@ -466,10 +439,6 @@ right name for that step alone), submission check
   bundle, and answers per **Target**. **Unclaimed rows** are a property of the pairing —
   the bundle against the instructions — not of either alone, which is why the handler
   rather than the contract reports them.
-- A **Submission validation** is two **Data validations** at different grains — the
-  bundle against the **Submission contract**, then each **Target**'s extracted rows
-  against the **Contract** that target names — with the **Unclaimed rows** checked in
-  between.
 
 ## Example dialogue
 

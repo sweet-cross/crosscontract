@@ -92,7 +92,7 @@ self-reference with no supplied values is checked against the data's own rows.
 
 An empty list is a *validation result*, not an inability: the referenced table exists and
 is empty, so every non-null referring row fails. For a primary key, `[]` means no stored
-keys, and the key is checked within the data alone. See ADR 0006.
+keys (ADR 0006).
 
 ## Why a Protocol with `@abstractmethod`, not an ABC
 
@@ -127,6 +127,5 @@ inherit an empty body and return `None`. Only the combination gives both.
   a synchronous method is not this protocol's concern.
 - **The foreign-key flag governs the whole check.** A `False`
   `check_existing_foreign_key` suppresses the foreign keys entirely, so self-referencing
-  foreign keys go unchecked on the default path. The primary key is different: it is
-  always checked within the data, and `check_existing_primary_key` governs only the
-  comparison with stored keys (ADR 0006).
+  foreign keys go unchecked on the default path. The primary key is
+  different (ADR 0006).

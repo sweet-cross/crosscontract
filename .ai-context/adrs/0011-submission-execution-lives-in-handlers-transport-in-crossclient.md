@@ -5,11 +5,8 @@ Executing a **Submission contract** moves out of `submission/` into a new top-le
 readers. The exceptions they raise, `TargetValidationError` and `UnclaimedRowsError`, move
 to a new top-level `exceptions/` package. `crossclient/` keeps transport only, and its
 `SubmissionContractResource` validates and submits bundles by delegating to the handler.
-`CrossSubmitter` becomes a name-based pass-through. The import graph runs:
-
-```
-constants ← transformations ← contracts ← exceptions ← handlers ← crossclient ← submission
-```
+`CrossSubmitter` becomes a name-based pass-through. AGENTS.md gives the resulting import
+graph.
 
 This supersedes ADR 0010's placement of the handler, the readers and the exceptions in
 `submission/`, and ADR 0007's consequence that the **Submitter** sequences the steps of a
@@ -39,13 +36,9 @@ above `contracts/`, because `TargetValidationError` holds `SchemaValidationError
 
 > **Amended 2026-10-17** (#126). `exceptions/` now holds every exception class:
 > `SchemaValidationError`, the submission exceptions and the `CrossClientError` family. It
-> imports nothing from the rest of the package, so the import graph runs
-> `constants, exceptions ← transformations ← contracts ← handlers ← crossclient ← submission`.
+> imports nothing from the rest of the package.
 > It is not free of dependencies: `SchemaValidationError` carries the pandera report
-> parser, so `exceptions/` depends on pandas and pandera. That parser reads, through
-> `CHECK_COLUMNS_PATTERN`, the message format the checks in
-> `contracts/schema/validation/checks/` write (`Columns '<cols>' in check '<label>' …`), so
-> the format is shared across the two layers and changes in both together.
+> parser, so `exceptions/` depends on pandas and pandera.
 > `raise_from_response` stays in `crossclient/`, now as `crossclient/exception_factory.py`;
 > `crossclient/exceptions/` and `contracts/schema/exceptions/` are gone, and so are their
 > import paths.
@@ -63,11 +56,13 @@ without the client: `SubmissionHandler(contract, df).validate_submission(resolve
 
 Two choices follow cross_back's ingest pipeline:
 
-- **`check_existing_primary_key` defaults to `False`**; the other checks stay on. The
-  stored keys still include the rows a resubmission replaces under its `replace_key`, so
-  checking against them would reject every correction. Duplicated or missing key values
-  within a target are caught either way; collisions with rows stored by *other*
-  submissions are not.
+- **`check_existing_primary_key` defaults to `False`, `check_existing_foreign_key` to
+  `True`.** The stored keys still include the rows a resubmission replaces under its
+  `replace_key`, so checking against them would reject every correction. Duplicated or
+  missing key values within a target are caught either way (ADR 0006); collisions with
+  rows stored by *other* submissions are not. The foreign-key flag defaults to `False` on
+  `validate_data` only because a **Contract resolver** is optional there; a submission
+  always has one.
 - **No `validate_references` pre-check.** A target contract the resolver cannot supply
   surfaces in the target step as a `ValueError`, not collected into the
   `TargetValidationError`. The platform enforces that every target contract declares the

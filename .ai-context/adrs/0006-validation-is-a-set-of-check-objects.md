@@ -106,9 +106,7 @@ acknowledged rather than liked: the report parser depends on the exact wording o
 > package builds, so a mapping from the check string was needed either way.
 >
 > The consequence is a rule for every new check: its string must identify it and carry its
-> values, which for a pandera check means a `name` in pandera's `name(args)` form. A bare
-> lambda reports as `<lambda>`, which identifies nothing and cannot be described. A new
-> check also gets a description rule; without one it reaches users as its raw string. The
+> values, and it needs a description rule (AGENTS.md, *Workflow reminders*). The
 > key checks' descriptions read the `label` set at **Derivation** and the closing phrase of
 > each `failure_message()`, adding a third party to the coupling above.
 
