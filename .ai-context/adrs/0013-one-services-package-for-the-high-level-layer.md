@@ -32,9 +32,9 @@ also clashes with context managers), `api` / `client` (suggest HTTP), `platform`
 means the server).
 
 **Folders named after their role object.** `reader/`, `submitter/`, `package_creator/`.
-Calling the submitter folder `submitter` rather than `submission` cuts the packages named
-`submission` from four to three. `package_creator` leaves room for `create_data_package` to
-become a class later.
+Calling the submitter folder `submitter` rather than `submission` leaves two packages named
+`submission`, `contracts/submission/` and `crossclient/services/submission/`.
+`package_creator` leaves room for `create_data_package` to become a class later.
 
 **`CrossReader`, with `CrossRegistry` as its subclass.** "Registry" no longer fits once the
 package holds more than the read side, and "reader" says what the class does: it returns
@@ -55,5 +55,4 @@ satisfies a `CrossReader` hint. `CrossViewer`, after the backend's Viewer role, 
   (`contracts`, `handlers`, `exceptions`, `crossclient`) or from the root.
 - **`create_data_package` is not exported from the root.** Import it from
   `crosscontract.services`.
-- **Older ADRs keep the old paths.** ADRs 0003, 0007 and 0010–0012 name `registry/`,
-  `submission/` and `release/` as they were when written.
+

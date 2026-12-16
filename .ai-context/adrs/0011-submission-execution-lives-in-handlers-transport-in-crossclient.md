@@ -1,17 +1,12 @@
 # Submission execution lives in handlers/, transport in crossclient/
 
-Executing a **Submission contract** moves out of `submission/` into a new top-level
-`handlers/` package: `handlers/submission/` holds `SubmissionHandler` and the Excel bundle
-readers. The exceptions they raise, `TargetValidationError` and `UnclaimedRowsError`, move
-to a new top-level `exceptions/` package. `crossclient/` keeps transport only, and its
-`SubmissionContractResource` validates and submits bundles by delegating to the handler.
-`CrossSubmitter` becomes a name-based pass-through. AGENTS.md gives the resulting import
-graph.
-
-This supersedes ADR 0010's placement of the handler, the readers and the exceptions in
-`submission/`, and ADR 0007's consequence that the **Submitter** sequences the steps of a
-**Submission validation** and owns the policy between them. That `CrossSubmitter` is the
-**Data provider**'s entry point (ADR 0007) is unchanged.
+Executing a **Submission contract** lives in the top-level `handlers/` package:
+`SubmissionHandler` and the file readers that turn a delivered file into a bundle. The
+exceptions they raise, `TargetValidationError` and `UnclaimedRowsError`, live in
+`exceptions/`. `crossclient/` keeps transport only, and its `SubmissionContractResource`
+validates and submits bundles by delegating to the handler. `CrossSubmitter` is a
+name-based pass-through. AGENTS.md gives the resulting import graph. That `CrossSubmitter`
+is the **Data provider**'s entry point is ADR 0007's.
 
 ## Why
 
@@ -23,25 +18,17 @@ name and passes through. Everything the resource calls must then sit at or below
 
 Inside `crossclient/services/submission/` the execution would have given that package two
 jobs: transport (service, resource, schemas) and execution, which runs offline and needs
-only a contract and a `ContractResolver`. A sibling package keeps them apart. Its name
-follows the domain term: `handlers/submission/` holds the **Submission handler**. A
-dedicated service module above the client would be the cleaner long-term home for all
-execution, but is out of reach for now.
+only a contract and a `ContractResolver`. A sibling package keeps them apart: `handlers/`
+holds the **Submission handler**. A dedicated service module above the client would be the
+cleaner long-term home for all execution, but is out of reach for now.
 
 `handlers/` sits below `crossclient/` and must not import it, so the handler cannot raise
-exceptions defined in `crossclient/exceptions/`. Exceptions in general belong in one
-top-level package. For now `exceptions/` holds only the submission exceptions and sits
-above `contracts/`, because `TargetValidationError` holds `SchemaValidationError`s; issue
-#126 moves every exception class there and makes it a dependency-free base.
-
-> **Amended 2026-10-17** (#126). `exceptions/` now holds every exception class:
-> `SchemaValidationError`, the submission exceptions and the `CrossClientError` family. It
-> imports nothing from the rest of the package.
-> It is not free of dependencies: `SchemaValidationError` carries the pandera report
-> parser, so `exceptions/` depends on pandas and pandera.
-> `raise_from_response` stays in `crossclient/`, now as `crossclient/exception_factory.py`;
-> `crossclient/exceptions/` and `contracts/schema/exceptions/` are gone, and so are their
-> import paths.
+exceptions defined there. Every exception class therefore lives in one top-level
+`exceptions/` package — `SchemaValidationError`, the submission exceptions and the
+`CrossClientError` family — which imports nothing from the rest of the package. It is not
+free of dependencies: `SchemaValidationError` carries the pandera report parser, so
+`exceptions/` depends on pandas and pandera. Only `raise_from_response`, which turns an HTTP
+response into a client error, stays in `crossclient/`.
 
 ## The full validation is a method on the handler
 
@@ -82,11 +69,6 @@ format from the filename extension.
 
 ## Consequences worth knowing
 
-- **Four packages named `submission`**: `contracts.submission` (specs),
-  `handlers.submission` (execution), `crossclient.services.submission` (transport) and
-  `submission` (`CrossSubmitter` plus re-exports). Name the full path.
-- **Public import paths are unchanged.** `crosscontract` and `crosscontract.submission`
-  still export `SubmissionHandler`, the readers and both exceptions, and now also
-  `Submission`.
+
 - **Breaking:** `CrossSubmitter.validate_submission` takes a submission contract's name
   instead of a `SubmissionContract`.

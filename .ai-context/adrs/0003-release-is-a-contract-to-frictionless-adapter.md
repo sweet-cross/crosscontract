@@ -41,7 +41,7 @@ moves to where it can't be violated rather than living in a descriptor class:
 - **The dimension-egress corner dissolves.** The adapter fetches every contract
   through the **Reader**, i.e. via the trusted `from_server` path, which
   regenerates a Dimension's rigid schema from template. The adapter embeds that
-  trusted schema; `from_contract` is never called on a local contract.
+  trusted schema and never one taken from a local contract.
 - **The fetch layer is untouched.** `ContractResource` (the Reader/Client
   per-contract handle) keeps fetching data and exposing the contract. It is a
   different thing from the retired `CrossDataResource` despite the near-identical

@@ -4,12 +4,7 @@ A **Submission contract** is a `CrossContract` whose **Schema** describes a deli
 bundle — one file carrying rows for many datasets at once — and which additionally
 carries an `extraction` block: a **Routing column**, reusable **Transformation
 profiles**, and one **Target** per dataset to extract. It is authored as a single YAML
-file and loaded as a pydantic model, and it lives in a top-level `submission/` package,
-the ingress peer of `release/`.
-
-> **Superseded in part 2026-10-12** by [ADR 0010](./0010-submission-specs-live-in-contracts-execution-in-submission.md):
-> the contract and its extraction specs now live in `contracts/submission/`, and only their
-> execution stays in `submission/`.
+file and loaded as a pydantic model; where it lives is ADR 0010's.
 
 Three decisions below are the ones expensive to reverse. Everything else about the
 format — the model shapes, the validators, the vocabulary — is in the code and in
@@ -121,23 +116,13 @@ its usual meaning would be a silent correctness bug, not a feature.
   A bundle primary key expressed something real — each delivered row is a distinct
   observation. That is now the target contracts' business: because the routing column is
   itself part of any identifying key, duplicated rows always land in the same target and
-  are caught by that contract's own primary key, which is always checked (ADR 0006).
-  But only if the target declares one: a target without
-  a primary key has no duplicate detection anywhere in the pipeline.
+  are caught by that contract's own primary key, which is always checked (ADR 0006). But only if the target
+  declares one: a target without a primary key has no duplicate detection anywhere in the pipeline.
 
   External foreign keys go too, though they resolve to contracts that do exist and the
   read would work: the same reference is declared by the target contract that owns the
   column, and a second copy on the bundle only invites the two to drift.
-- **`submission/` is top-level, peer to `release/`.** It owns its spec models and, when
-  it lands, the code that executes them, so the concept lives in one package. It also
-  keeps the import graph one-way: `transformations` already imports `CONTRACT_NAME_PATTERN`
-  out of `contracts`, so extraction living under `contracts/` and importing
-  `transformations` would have closed a cycle.
-
-  > **Superseded 2026-10-12** by [ADR 0010](./0010-submission-specs-live-in-contracts-execution-in-submission.md).
-  > The cycle came only from where `CONTRACT_NAME_PATTERN` lived; with it in `constants.py`,
-  > the specs moved to `contracts/submission/`.
-- **Execution lives in `submission/` as `SubmissionHandler`.** It holds a submission
+- **Execution lives in `SubmissionHandler`** (in `handlers/`, ADR 0011). It holds a submission
   contract and a bundle, and validates one target — select the rows it claims, apply its
   transformation profile and then its own transformations — or every target at once.
   Across targets **every failure is collected**, with no `fail_fast` escape — the posture
@@ -162,7 +147,7 @@ its usual meaning would be a silent correctness bug, not a feature.
   A full **Submission validation** on the handler validates the bundle first and treats
   **Unclaimed rows** as an error before it validates the targets (ADR 0011). A target
   claiming **no rows** validates like any other and returns an empty frame — the ingress
-  inverse of `release/`'s warn-and-skip, because an empty resource corrupts a published
+  inverse of the **Release adapter**'s warn-and-skip, because an empty resource corrupts a published
   package while an empty target is a submission that legitimately carried nothing this
   round.
 - **The handler is pandas, and that is settled rather than provisional.** Not because
@@ -174,8 +159,7 @@ its usual meaning would be a silent correctness bug, not a feature.
 - **The handler resolves nothing on its own either.** It holds to the second decision
   above: target contracts are named, so a handler loads and runs with no platform
   connection. Its validation takes each contract from the caller — passed in directly, or
-  through a `ContractResolver` the caller supplies — rather than resolving it inside
-  `submission/`. Adding a lookup here would quietly undo the property that the whole
+  through a `ContractResolver` the caller supplies — rather than resolving it itself. Adding a lookup here would quietly undo the property that the whole
   format is built around.
 - **Filters are mapping-only in the model.** Two authoring forms reach it: an explicit
   mapping, or an omitted `filters` derived on load as `{routing_column: name}`. Either

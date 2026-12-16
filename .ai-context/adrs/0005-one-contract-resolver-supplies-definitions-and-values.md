@@ -47,7 +47,7 @@ An earlier draft required implementations to return the stored rows *irrespectiv
 caller's read permissions*, on the grounds that a key occupies its name whoever owns it.
 The observation is true, but it is not an obligation this package can state. Access
 control is not the resolver's subject: each implementation reads through whatever its
-environment allows — `ClientContractResolver` issues an HTTP read and the CROSS platform
+environment allows — `CrossContractResolver` issues an HTTP read and the CROSS platform
 answers it or returns a permission error, a server-side resolver reads its database
 directly — and this package has no notion of the access model behind either, nor should
 it acquire one. Requiring something it cannot express, enforce, or test would have put a
@@ -60,8 +60,8 @@ the guarantee lives.
 ## Why the flags name the stored-value half
 
 `validate_data` takes `check_existing_primary_key` and `check_existing_foreign_key`,
-both defaulting to `False`, rather than the `skip_primary_key_validation` /
-`skip_foreign_key_validation` pair used one layer down.
+both defaulting to `False`, rather than the stored values themselves, which the layer below takes as
+`primary_key_values` / `foreign_key_values`.
 
 An earlier draft kept the negative names with `False` defaults, and the two defaults
 contradicted each other: "do not skip foreign keys" with no resolver raises for every
@@ -107,17 +107,12 @@ inherit an empty body and return `None`. Only the combination gives both.
 - **`ContractResolver` is public API**, exported from `crosscontract.contracts`. It was
   reachable only by full module path before, which is what made adding `get_data` cheap.
   Changing it again is a breaking change for implementors outside this repository.
-- **Real implementors inherit.** `ClientContractResolver` and `cross_back`'s
+- **Real implementors inherit.** `CrossContractResolver`, exported from
+  `crosscontract.crossclient`, and `cross_back`'s
   `DbContractResolver` both subclass the protocol; this is the convention, not an
   accident of history.
 
-  > **Amended 2026-09-02.** `ClientContractResolver` is now `CrossContractResolver`,
-  > exported from `crosscontract.crossclient`. It was internal to `ContractResource`
-  > when this ADR was written; supplying target contracts to
-  > `SubmissionHandler.validate_targets` made it something callers hold themselves, and
-  > the name now follows the platform it reads rather than the transport it uses. Read
-  > the earlier name — here and in the access-control section above — as this class.
-  > Only the name changed; the decision stands.
+
 - **The client fetches nothing by default.** `ContractResource.validate_dataframe` passes
   both flags as `False`, so the ordinary path makes no network call. The platform
   re-validates on ingest. Its parameters carry the same names as the library's, so the

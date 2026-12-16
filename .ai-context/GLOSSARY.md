@@ -19,7 +19,7 @@ _Avoid_: spec, model, definition (when meaning the whole Contract)
 
 **Metadata**:
 The descriptive and operational half of a **Contract** — title, description, tags,
-ownership, versioning. For CROSS contracts the entries are fixed by the CROSS team;
+ownership. For CROSS contracts the entries are fixed by the CROSS team;
 custom contracts may define their own set.
 
 **Schema**:
@@ -315,7 +315,7 @@ _Avoid_: spec, block (for a single transformation — those name a **Build spec*
 **Build spec**:
 A declarative description (YAML) of an artifact to assemble from platform data — which
 **Variables** to load and how to shape each. Concrete forms (the **Release spec** for a
-data package, a plot spec, …) each admit their own set of shaping operations. Distinct
+data package, …) each admit their own set of shaping operations. Distinct
 from a **Data specification**, which is the
 file-binding part of a single **Data Resource**, not a build recipe.
 _Avoid_: spec (unqualified — ambiguous with **Data specification**)

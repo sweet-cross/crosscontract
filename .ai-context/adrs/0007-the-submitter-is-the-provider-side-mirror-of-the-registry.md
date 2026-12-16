@@ -1,17 +1,17 @@
-# The Submitter is the provider-side mirror of the Registry
+# The Submitter is the provider-side mirror of the Reader
 
 `CrossSubmitter` is the **Data provider**'s entry point to the CROSS platform, the mirror
-of `CrossRegistry` on the write side: constructed from credentials (or a `CrossClient`),
+of `CrossReader` on the write side: constructed from credentials (or a `CrossClient`),
 it turns a stored **Submission contract**, named, plus a delivered bundle into a complete
-**Submission validation** in one call, and into a submission. It lives in `submission/`, not in
-`crossclient/`. See the *platform and its access layers* and *Submission and extraction*
-sections of [GLOSSARY.md](../GLOSSARY.md) for the terms.
+**Submission validation** in one call, and into a submission. It lives in
+`services/submitter/`, not in `crossclient/`. See the *platform and its access layers* and
+*Submission and extraction* sections of [GLOSSARY.md](../GLOSSARY.md) for the terms.
 
-## Why it is not on the Client, and not on the Registry
+## Why it is not on the Client, and not on the Reader
 
-The **Registry** is read-only, so the write path does not belong there. The **Client** is
+The **Reader** is read-only, so the write path does not belong there. The **Client** is
 the layer *beneath* this one: `CrossSubmitter` consumes a `CrossClient` exactly as
-`CrossRegistry` does, and a `crossclient/services/` home would have inverted that. What
+`CrossReader` does, and a `crossclient/services/` home would have inverted that. What
 the two high-level layers have in common is that each serves one role over one Client —
 **Data consumer** and **Data provider**.
 
@@ -19,23 +19,14 @@ This is also why it is not called `SubmissionClient`, the name it was proposed u
 GLOSSARY.md fixes **Client** as the lower-level access layer, and the `Submission*` prefix
 already names the *offline* concepts — `SubmissionContract`, `SubmissionHandler` — every
 one of which runs with no platform connection. `CrossSubmitter` groups it with
-`CrossClient` and `CrossRegistry`, which is where the connected things live.
+`CrossClient` and `CrossReader`, which is where the connected things live.
 
-## Why it lives in submission/ anyway
+## Where it lives
 
-The obvious symmetry pointed the other way. On the egress side `registry/` is connected
-and `release/` is offline and takes a registry as an argument; the ingress mirror of that
-would be a top-level `submitter/` package beside an untouched, offline `submission/`.
-That was rejected as a package existing for one slim class, when `submission/` already
-names the concept.
-
-The cost is accepted and worth stating, because it is invisible from the code: every
-other domain package (`contracts/`, `release/`, `transformations/`) is free of
-`crossclient`, and `submission/` is now the one that is not. Importing it pulls in
-`httpx`. Renaming the package to `submitter/` was considered and judged not worth the
-churn. `SubmissionHandler` remains offline as a *class*, and its tests must stay free of
-HTTP — that property is now a convention rather than something the package layout
-enforces.
+`CrossSubmitter` lives in `services/submitter/`, beside the **Reader** in `services/reader/`
+(ADR 0013): both stand on a `CrossClient`, so neither belongs in `crossclient/`. The offline
+`SubmissionHandler` stays in `handlers/`, below the client, so the package layout keeps it
+and its tests free of HTTP.
 
 ## Consequences worth knowing
 
