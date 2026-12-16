@@ -30,13 +30,13 @@ class TestCreateDataPackage:
         self, mock_resolve, mock_save, make_package_spec
     ):
         spec = make_package_spec()
-        registry = MagicMock()
+        reader = MagicMock()
         mock_resolve.return_value = {"r": {}}
 
-        create_data_package(registry=registry, release_spec=spec, fn_out="out.zip")
+        create_data_package(reader=reader, release_spec=spec, fn_out="out.zip")
 
         # spec is used as-is (not reloaded) and delegation is wired correctly
-        mock_resolve.assert_called_once_with(registry, spec, resolve_references=True)
+        mock_resolve.assert_called_once_with(reader, spec, resolve_references=True)
         mock_save.assert_called_once_with(spec, {"r": {}}, "out.zip")
 
     @patch(f"{MODULE}.save_data_package")
@@ -45,17 +45,17 @@ class TestCreateDataPackage:
         self, mock_resolve, mock_save, make_package_spec
     ):
         spec = make_package_spec()
-        registry = MagicMock()
+        reader = MagicMock()
         mock_resolve.return_value = {"r": {}}
 
         create_data_package(
-            registry=registry,
+            reader=reader,
             release_spec=spec,
             fn_out="out.zip",
             resolve_references=False,
         )
 
-        mock_resolve.assert_called_once_with(registry, spec, resolve_references=False)
+        mock_resolve.assert_called_once_with(reader, spec, resolve_references=False)
 
     @patch(f"{MODULE}.save_data_package")
     @patch(f"{MODULE}.resolve_resources")
@@ -65,7 +65,7 @@ class TestCreateDataPackage:
         spec_file.write_text(yaml.safe_dump(_SPEC_DICT))
 
         create_data_package(
-            registry=MagicMock(), release_spec=spec_file, fn_out=tmp_path / "out.zip"
+            reader=MagicMock(), release_spec=spec_file, fn_out=tmp_path / "out.zip"
         )
 
         passed_spec = mock_resolve.call_args.args[1]
@@ -82,7 +82,7 @@ class TestCreateDataPackage:
         spec_file.write_text(json.dumps(_SPEC_DICT))
 
         create_data_package(
-            registry=MagicMock(),
+            reader=MagicMock(),
             release_spec=str(spec_file),
             fn_out=str(tmp_path / "out.zip"),
         )
@@ -93,21 +93,19 @@ class TestCreateDataPackage:
 
 
 class TestCreateDataPackageEndToEnd:
-    """Full pipeline with real resolve/save, only the registry faked."""
+    """Full pipeline with real resolve/save, only the reader faked."""
 
     def test_produces_a_valid_package(
         self, tmp_path, make_package_spec, make_data_variable
     ):
         df = pd.DataFrame({"id": ["a", "b"]})
-        registry = MagicMock()
-        registry.__getitem__.side_effect = {
+        reader = MagicMock()
+        reader.__getitem__.side_effect = {
             "my_resource": make_data_variable(df)
         }.__getitem__
         out = tmp_path / "pkg.zip"
 
-        create_data_package(
-            registry=registry, release_spec=make_package_spec(), fn_out=out
-        )
+        create_data_package(reader=reader, release_spec=make_package_spec(), fn_out=out)
 
         assert out.exists()
         with zipfile.ZipFile(out) as zf:

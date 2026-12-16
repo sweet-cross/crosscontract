@@ -2,7 +2,7 @@ import os
 
 from dotenv import load_dotenv
 
-from crosscontract import CrossClient, CrossRegistry
+from crosscontract import CrossClient, CrossReader
 from crosscontract.services import create_data_package
 
 
@@ -63,10 +63,10 @@ if __name__ == "__main__":
     load_dotenv(".env")
     environment = "local"
     client = get_client(environment=environment, allow_prod=False)
-    registry = CrossRegistry(client=client)
+    reader = CrossReader(client=client)
 
     create_data_package(
-        registry=registry,
+        reader=reader,
         release_spec="_jab_example_package.yaml",
         fn_out="_jab_example_data_package.zip",
     )
