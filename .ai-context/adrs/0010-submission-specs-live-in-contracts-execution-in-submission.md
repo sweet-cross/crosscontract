@@ -2,7 +2,7 @@
 
 The declarative parts of a **Submission contract** live below the client: the contract and
 its extraction specs (`SubmissionContract`, `ExtractionInstructions`, `Target`) in
-`contracts/submission/`, and the Excel layout declaration (`ExcelProcessor`, `ExcelSheet`,
+`contracts/submission/`, and the **Excel layout** (`ExcelProcessor`, `ExcelSheet`,
 `WideLayout`) in `contracts/readers/`. What executes them sits above: the **Submission
 handler** and the file readers in `handlers/` (ADR 0011), `CrossSubmitter` in
 `services/submitter/` (ADR 0013). `CONTRACT_NAME_PATTERN` lives in the dependency-free

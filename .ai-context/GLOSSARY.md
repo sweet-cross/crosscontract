@@ -322,15 +322,30 @@ _Avoid_: spec (unqualified — ambiguous with **Data specification**)
 
 ### Submission and extraction
 
+**Bundle**:
+The single file a **Data provider** delivers, carrying rows for many datasets at once. A
+**Submission contract** describes it and says how to split it.
+_Avoid_: submission file, upload
+
 **Submission contract**:
-A **Contract** describing a delivered *bundle* — one file carrying rows for many
-datasets at once — together with the **Extraction instructions** for splitting it. Its
-**Schema** describes the bundle itself, not any dataset extracted from it, and declares
-neither a primary key nor foreign keys: a bundle is not stored as a table, so structural
-claims about it cannot be honoured. They belong to the **Contracts** its **Targets** name.
+A **Contract** describing a delivered **Bundle**, together with the **Extraction
+instructions** for splitting it. Its **Schema** describes the bundle itself, not any
+dataset extracted from it, and declares neither a primary key nor foreign keys: a bundle
+is not stored as a table, so structural claims about it cannot be honoured. They belong to the **Contracts** its **Targets** name.
 Contract type **Submission**.
 _Avoid_: extractor (the legacy hand-written Python form; the thing that *executes* a
 submission contract is the **Submission handler**), submission spec
+
+**Replace key**:
+The columns of a **Submission contract**'s target data whose values identify the slice a
+resubmission replaces, or all of it. See ADR 0011.
+_Code_: `replace_key`
+
+**Excel layout**:
+The part of a **Submission contract** that says which sheets of an Excel **Bundle** to
+read and which of them are laid out wide. See ADR 0010.
+_Avoid_: Excel processor, Excel specs
+_Code_: `ExcelProcessor`
 
 **Extraction instructions**:
 The declarative half of a **Submission contract**: a **Routing column**, reusable
