@@ -5,6 +5,7 @@ import httpx
 
 from crosscontract.exceptions import AuthenticationError
 
+from .exception_factory import raise_from_response
 from .services import ContractService, SubmissionContractService
 
 DEFAULT_URL = "https://backend.sweet-cross.ch"
@@ -263,6 +264,27 @@ class CrossClient:
     def get(self, endpoint: str, **kwargs) -> httpx.Response:
         """Send a GET request to the specified endpoint."""
         return self.request("GET", endpoint, **kwargs)  # pragma: no cover
+
+    def get_items(self, endpoint: str, **kwargs: Any) -> list[dict[str, Any]]:
+        """GET a list endpoint and return every entry of its `Page`.
+
+        The request sends no `limit`, so the platform returns every entry in one
+        `Page`; its `has_next` is ignored.
+
+        Args:
+            endpoint (str): The list endpoint to request.
+            **kwargs: Additional arguments to pass to the request, such as `params`.
+
+        Returns:
+            list[dict[str, Any]]: The `items` of the `Page`.
+
+        Raises:
+            CrossClientError: If the response has an error status, raised through
+                `raise_from_response`, e.g. `ResourceNotFoundError` on a 404.
+        """
+        response = self.get(endpoint, **kwargs)
+        raise_from_response(response)
+        return response.json()["items"]
 
     def patch(
         self, endpoint: str, json: dict | None = None, **kwargs

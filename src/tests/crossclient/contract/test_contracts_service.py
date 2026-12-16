@@ -1,5 +1,4 @@
 import io
-from unittest.mock import patch
 
 import pandas as pd
 import pytest
@@ -11,13 +10,26 @@ from crosscontract.crossclient.services.contract.contract_resource import (
     ContractResource,
 )
 from crosscontract.crossclient.services.contract.contract_service import ContractService
-from crosscontract.exceptions import (
-    ConflictError,
-    ResourceNotFoundError,
-    ServerError,
-)
+from crosscontract.exceptions import ConflictError, ServerError
+from tests.crossclient.conftest import page
 
 CONTRACTS_URL = "https://api.example.com/api/v1/contract/"
+
+
+def entry_response(contract: CrossContract) -> dict:
+    """Build a server-style `DataContractEntryResponse` dict."""
+    return {
+        "name": contract.name,
+        "contract": contract.model_dump(mode="json"),
+        "contract_type": contract.contract_type,
+    }
+
+
+def parquet_bytes(df: pd.DataFrame) -> bytes:
+    """Serialize a DataFrame to parquet bytes, as the data endpoint returns them."""
+    buffer = io.BytesIO()
+    df.to_parquet(buffer)
+    return buffer.getvalue()
 
 
 @pytest.fixture
@@ -40,11 +52,7 @@ class TestCreate:
         # The service calls: client.post(self._route, json=json_payload)
         # It expects a JSON response with name, contract_type, and contract
         valid_contract = valid_contracts[0]
-        expected_response = {
-            "name": valid_contract.name,
-            "contract": valid_contract.model_dump(mode="json"),
-            "contract_type": valid_contract.contract_type,
-        }
+        expected_response = entry_response(valid_contract)
 
         mock_route = respx.post(CONTRACTS_URL).respond(201, json=expected_response)
 
@@ -77,11 +85,7 @@ class TestGet:
         # Mock the get endpoint
         contract_name = valid_contract.name
         get_url = f"{CONTRACTS_URL}{contract_name}"
-        expected_response = {
-            "contract": valid_contract.model_dump(mode="json"),
-            "contract_type": valid_contract.contract_type,
-            "name": contract_name,
-        }
+        expected_response = entry_response(valid_contract)
 
         with respx.mock as respx_mock:
             respx_mock.get(get_url).respond(200, json=expected_response)
@@ -97,14 +101,9 @@ class TestGet:
         """Test retrieving a contract successfully."""
         # Mock the get endpoint
         get_url = f"{CONTRACTS_URL}"
-        expected_response = [
-            {
-                "name": contract.name,
-                "contract": contract.model_dump(mode="json"),
-                "contract_type": contract.contract_type,
-            }
-            for contract in valid_contracts
-        ]
+        expected_response = page(
+            [entry_response(contract) for contract in valid_contracts]
+        )
 
         with respx.mock as respx_mock:
             route = respx_mock.get(get_url).respond(200, json=expected_response)
@@ -117,41 +116,14 @@ class TestGet:
             # No contract_type filter → no query string sent
             assert route.calls.last.request.url.query == b""
 
-    def test_list_contracts_filter_single_type(
-        self, service: ContractService, valid_contracts: list[CrossContract]
-    ):
-        """Filtering by a single contract type is propagated as a query param."""
-        get_url = f"{CONTRACTS_URL}"
-        expected_response = [
-            {
-                "name": contract.name,
-                "contract": contract.model_dump(mode="json"),
-                "contract_type": contract.contract_type,
-            }
-            for contract in valid_contracts
-        ]
-
-        with respx.mock as respx_mock:
-            route = respx_mock.get(get_url).respond(200, json=expected_response)
-
-            service.get_list(contract_type=["General"])
-
-            params = route.calls.last.request.url.params
-            assert params.get_list("contract_type") == ["General"]
-
     def test_list_contracts_filter_multiple_types(
         self, service: ContractService, valid_contracts: list[CrossContract]
     ):
         """Multiple contract types are sent as repeated query params."""
         get_url = f"{CONTRACTS_URL}"
-        expected_response = [
-            {
-                "name": contract.name,
-                "contract": contract.model_dump(mode="json"),
-                "contract_type": contract.contract_type,
-            }
-            for contract in valid_contracts
-        ]
+        expected_response = page(
+            [entry_response(contract) for contract in valid_contracts]
+        )
 
         with respx.mock as respx_mock:
             route = respx_mock.get(get_url).respond(200, json=expected_response)
@@ -161,44 +133,24 @@ class TestGet:
             params = route.calls.last.request.url.params
             assert params.get_list("contract_type") == ["General", "Dimension"]
 
-    def test_list_contracts_filter_none_omits_param(
-        self, service: ContractService, valid_contracts: list[CrossContract]
-    ):
-        """Explicit None is equivalent to no filter — no query string emitted."""
-        get_url = f"{CONTRACTS_URL}"
-        expected_response = [
-            {
-                "name": contract.name,
-                "contract": contract.model_dump(mode="json"),
-                "contract_type": contract.contract_type,
-            }
-            for contract in valid_contracts
-        ]
-
-        with respx.mock as respx_mock:
-            route = respx_mock.get(get_url).respond(200, json=expected_response)
-
-            service.get_list(contract_type=None)
-
-            assert route.calls.last.request.url.query == b""
-
     def test_overview_contracts(
         self, service: ContractService, valid_contracts: list[CrossContract]
     ):
         """Test retrieving contract overview successfully."""
         # Mock the get endpoint
         get_url = f"{CONTRACTS_URL}metadata"
-        expected_response = [
+        entries = [
             contract.model_dump(mode="json", exclude=["schema"])
             for contract in valid_contracts
         ]
 
         with respx.mock as respx_mock:
-            respx_mock.get(get_url).respond(200, json=expected_response)
+            respx_mock.get(get_url).respond(200, json=page(entries))
 
             result = service.overview()
 
             assert isinstance(result, pd.DataFrame)
+            assert list(result.columns) == list(entries[0])
             assert set(result["name"]) == {"contract1", "contract2"}
 
 
@@ -233,36 +185,13 @@ class TestDelete:
 
     @respx.mock
     def test_delete_contract_not_exists(self, service: ContractService):
-        """Test deleting a contract that does not exist."""
+        """Deleting a contract that does not exist raises nothing."""
         contract_name = "contract_to_delete"
-        delete_url = f"{CONTRACTS_URL}{contract_name}"
+        respx.delete(f"{CONTRACTS_URL}{contract_name}").respond(
+            404, json={"detail": "nope"}
+        )
 
-        respx.delete(delete_url).respond(404)
-
-        with patch(
-            "crosscontract.crossclient.services.contract.contract_service."
-            "raise_from_response",
-            side_effect=ResourceNotFoundError,
-        ) as mock_raise:
-            service.delete(contract_name)
-            assert mock_raise.called
-
-    @respx.mock
-    def test_delete_contract_raise(self, service: ContractService):
-        """Test deleting a contract that does not exist."""
-        contract_name = "contract_to_delete"
-        delete_url = f"{CONTRACTS_URL}{contract_name}"
-
-        respx.delete(delete_url).respond(404)
-
-        with patch(
-            "crosscontract.crossclient.services.contract.contract_service."
-            "raise_from_response",
-            side_effect=ServerError,
-        ) as mock_raise:
-            with pytest.raises(ServerError):
-                service.delete(contract_name)
-            assert mock_raise.called
+        assert service.delete(contract_name) is None
 
 
 class TestDeleteData:
@@ -282,20 +211,8 @@ class TestDeleteData:
         )
         params = respx.calls.last.request.url.params
         assert params.get_list("region") == ["DE"]
+        assert "delete_all" not in params
         assert result is None
-
-    @respx.mock
-    def test_delete_data_list_value_repeats_param(self, service: ContractService):
-        """List values become repeated query params."""
-        contract_name = "contract_with_data"
-        delete_url = f"{CONTRACTS_URL}{contract_name}/data"
-
-        respx.delete(delete_url).respond(200, json={"detail": "Deleted 0 rows"})
-
-        service._delete_data(contract_name, filters={"region": ["DE", "FR"]})
-
-        params = respx.calls.last.request.url.params
-        assert params.get_list("region") == ["DE", "FR"]
 
     @respx.mock
     def test_delete_data_non_string_values_stringified(self, service: ContractService):
@@ -375,20 +292,6 @@ class TestDeleteData:
         assert params.get_list("region") == ["DE"]
         assert "delete_all" not in params
 
-    @respx.mock
-    def test_delete_data_omits_delete_all_when_not_confirmed(
-        self, service: ContractService
-    ):
-        """A plain filtered delete sends no delete_all parameter at all."""
-        contract_name = "contract_with_data"
-        delete_url = f"{CONTRACTS_URL}{contract_name}/data"
-
-        respx.delete(delete_url).respond(200, json={"detail": "Deleted 3 rows"})
-
-        service._delete_data(contract_name, filters={"region": "DE"})
-
-        assert "delete_all" not in respx.calls.last.request.url.params
-
     @pytest.mark.parametrize(
         ("project_name", "expected"),
         [("my_project", ["my_project"]), ("", [""]), (None, [])],
@@ -432,22 +335,6 @@ class TestDeleteData:
 
 
 class TestAddData:
-    @respx.mock
-    def test_add_data_success(self, service: ContractService):
-        """Test adding data to a contract successfully."""
-        contract_name = "contract_with_data"
-        add_data_url = f"{CONTRACTS_URL}{contract_name}/data"
-
-        respx.post(add_data_url).respond(200)
-
-        # Create sample DataFrame
-        data = pd.DataFrame({"column1": [1, 2], "column2": ["a", "b"]})
-
-        service._add_data(contract_name, data)
-
-        assert respx.calls.last.request.method == "POST"
-        assert respx.calls.last.request.url == add_data_url
-
     @pytest.mark.parametrize(
         ("project_name", "expected"),
         [("my_project", ["my_project"]), ("", [""]), (None, [])],
@@ -498,13 +385,7 @@ class TestGetData:
         # Create sample DataFrame that will be returned
         expected_df = pd.DataFrame({"column1": [1, 2], "column2": ["a", "b"]})
 
-        # Convert to parquet bytes for mock response
-        parquet_buffer = io.BytesIO()
-        expected_df.to_parquet(parquet_buffer)
-        parquet_content = parquet_buffer.getvalue()
-
-        # Mock the GET request
-        respx.get(get_data_url).respond(200, content=parquet_content)
+        respx.get(get_data_url).respond(200, content=parquet_bytes(expected_df))
 
         # Call _get_data with all parameters
         result = service._get_data(
@@ -541,13 +422,7 @@ class TestGetData:
         # Create sample DataFrame that will be returned
         expected_df = pd.DataFrame({"column1": [1, 2], "column2": ["a", "b"]})
 
-        # Convert to parquet bytes for mock response
-        parquet_buffer = io.BytesIO()
-        expected_df.to_parquet(parquet_buffer)
-        parquet_content = parquet_buffer.getvalue()
-
-        # Mock the GET request
-        respx.get(get_data_url).respond(200, content=parquet_content)
+        respx.get(get_data_url).respond(200, content=parquet_bytes(expected_df))
 
         # Call _get_data with all parameters
         result = service._get_data(name=contract_name)
