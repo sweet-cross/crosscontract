@@ -325,8 +325,17 @@ _Code_: `SubmissionHandler`
 **Submission validation**:
 The check of a delivered **Bundle**: the bundle against the **Submission contract**'s own
 **Schema**, its **Unclaimed rows**, and each extracted **Target** against the **Contract**
-it names. See ADR 0011.
-_Avoid_: bundle validation for the whole (it names only the first step), submission check
+it names. The first two steps are the **Bundle validation**, which also runs on its own.
+See ADR 0011.
+_Avoid_: bundle validation for the whole (it names only the first two steps), submission
+check
+
+**Bundle validation**:
+The first two steps of the **Submission validation**: the **Bundle** against the
+**Submission contract**'s own **Schema**, then its **Unclaimed rows**. It needs no
+**Contract resolver**, as a submission contract declares no keys to compare against
+stored values. See ADR 0011.
+_Code_: `SubmissionHandler.validate_bundle`
 
 ## Flagged ambiguities
 

@@ -30,7 +30,10 @@ The handler runs the whole **Submission validation**: the bundle against its own
 that fails. A failed bundle stops the run, and unclaimed rows are an error. A method
 keeps the handler the one public element for executing a submission, since it already
 binds the contract and the bundle, and taking any **Contract resolver** keeps a local
-contract checkable without the client.
+contract checkable without the client. The two bundle steps also run on their own, with
+no resolver: a **Submission contract** declares no keys, so nothing is compared against
+stored values, and the platform checks a bundle this way at upload, before any target is
+validated.
 
 Two choices follow the platform's ingest pipeline:
 
