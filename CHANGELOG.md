@@ -1,5 +1,51 @@
 # CHANGELOG
 
+## v0.44.1 (2026-12-16)
+
+### Bug fixes
+
+
+- **follow the platform's Page envelope and upload-time unclaimed-rows check** ([`d7faedf`](https://github.com/sweet-cross/crosscontract/commit/d7faedf4c3c471d70b393e4117d75be4c9f03eeb))
+
+  ## Summary The CROSS platform's latest release changes two things the client depends on. Every list endpoint now returns a `Page` envelope (`items`, `total`, `skip`, `limit`, `has_next`) instead of a bare array (sweet-cross/cross_back#697). A bundle with unclaimed rows is now refused at upload with a `422` named `BundleUnclaimedRowsError`, instead of failing in processing (sweet-cross/cross_back#699). Against the new platform, `client.contracts.get_list()` and `client.submissions.get_project_current_submissions()` fail. `client.contracts.overview()`, which `CrossReader` uses, silently returns a frame of the envelope's keys. The new `422` surfaces as `UnprocessableEntityError` rather than `ValidationError`. This branch brings `crossclient/` in line with both changes.
+
+  Closes #176.
+
+  ## Changes
+  - **One reader for list endpoints:** the new public method `CrossClient.get_items(endpoint, **kwargs) -> list[dict[str, Any]]` makes the GET request without `limit`, raises through `raise_from_response`, and returns the `Page`'s `items`. Without `limit`, the platform returns every entry in one `Page`, so `has_next` is ignored.
+  - **All five list readers use it:** `ContractService.get_list`, `ContractService.overview` (`GET /contract/metadata`), `SubmissionContractService.overview`, `list_submissions` and `get_project_current_submissions`. The two that already read `["items"]` moved too, so the pattern exists in one form only.
+  - **Unclaimed-rows upload error:** `NAME_ERROR_MAPPING` maps `BundleUnclaimedRowsError` to the client's `ValidationError`. Callers that catch `ValidationError` on upload keep working, and `to_list()` / `to_pandas()` return the routing-value entries with their `count`.
+  - **Submit docstrings name that error:** the `Raises:` sections of `CrossSubmitter.submit`, `SubmissionContractResource.submit` and `SubmissionContractService._upload_submission` now list the `ValidationError` the platform raises when it refuses a bundle at upload. With `validate=True`, such a bundle is caught locally before the upload.
+  - **`ProcessingError` loses `unclaimed_rows` and `unclaimed_total`:** the platform no longer sends them.
+  - **AGENTS.md:** the rule "List requests send no `limit`" now points to `CrossClient.get_items`.
+  - **Leaner crossclient tests:**
+    - Tests already covered elsewhere are cut.
+  - Each service method's error test keeps one status, since `test_exception_factory.py` tests the mapping from status to error.
+    - Tests of the same scenario are merged.
+  - Repeated setup is shared: `page()` moved to `src/tests/crossclient/conftest.py`, and the contract service tests gained `entry_response()` and `parquet_bytes()`.
+  - Across `test_crossclient.py`, `test_contracts_service.py` and `test_submission_service.py`, the case count goes from 104 to 83.
+
+  ## Testing
+  - New: `TestGetItems` in `test_crossclient.py`. It checks that a `Page`'s items are returned from one request, with `params` forwarded, no `limit`, and `has_next` ignored. It also checks that an error status raises the mapped error.
+  - `ContractService.get_list` / `overview` and `get_project_current_submissions` tests now mock the `Page` shape. The `overview` test asserts that the columns are the entries' fields.
+  - New: `test_422_maps_by_exception_name`, parametrized over `RequestValidationError` and `BundleUnclaimedRowsError`. It asserts the exact exception class and that `to_list()` returns the entries unchanged.
+  - Run in this session:
+  - `test_crossclient.py`, `test_contracts_service.py` and `test_submission_service.py`: 83 passed.
+    - `test_exception_factory.py` and `test_schemas.py`: 25 passed.
+    - `ruff check` and `ruff format` are clean on all changed files.
+  - The docstring change has no tests; it changes no code.
+  - The full test suite was not run.
+
+  ## Notes for reviewer
+  - **Removing the `ProcessingError` fields is breaking in effect,** although the title is deliberately not marked `!`. Code reading `error.unclaimed_rows` or `error.unclaimed_total` now gets an `AttributeError`. The server has stopped sending them, so they could only ever be `None`.
+  - **The client now requires the new platform release:** against a platform before cross_back#697, a response has no `items` key. Prod already runs the release (sweet-cross/cross_back#709).
+  - **`get_items` is new public API** on the root-exported `CrossClient`.
+  - **`SubmissionHandler.validate_bundle()`** and the matching `validation_errors` format for unclaimed rows are out of scope. They are tracked in #174.
+
+  <!-- described-head: bd50b2ec312955e06087cf367a1e6508029aea32 -->
+
+
+
 ## v0.44.0 (2026-12-16)
 
 ### Chores
