@@ -32,14 +32,14 @@ PRUNE_DIMENSIONS: dict[str, list[str]] = {
 
 
 def fetch_data(
-    registry: CrossReader,
+    reader: CrossReader,
     fetch_spec: FetchSpec,
 ) -> tuple[CrossBaseVariable, pd.DataFrame]:
     """Given a resource release specification, fetch the data according to the
     instructions in the spec.
 
     Args:
-        registry (CrossReader): The reader to fetch the data from.
+        reader (CrossReader): The reader to fetch the data from.
         fetch_spec (FetchSpec): The fetch specification for the data resource,
             including the instructions for fetching its data.
 
@@ -48,7 +48,7 @@ def fetch_data(
             data as a pandas DataFrame.
     """
     try:
-        var = registry[fetch_spec.contract]
+        var = reader[fetch_spec.contract]
     except KeyError as e:
         raise ValueError(f"Contract '{fetch_spec.contract}' not found") from e
 
@@ -123,7 +123,7 @@ def build_data_resource(
 
 
 def collect_referenced_resources(
-    registry: CrossReader, variables: list[CrossBaseVariable]
+    reader: CrossReader, variables: list[CrossBaseVariable]
 ) -> dict[str, CrossBaseVariable]:
     """Collect the resources referenced by the given variables, deduplicated by name.
 
@@ -142,7 +142,7 @@ def collect_referenced_resources(
     keep the package self-contained.
 
     Args:
-        registry (CrossReader): The reader used to resolve referenced contracts.
+        reader (CrossReader): The reader used to resolve referenced contracts.
         variables (list[CrossBaseVariable]): The (included) variables whose foreign
             keys are scanned.
 
@@ -156,21 +156,21 @@ def collect_referenced_resources(
             if ref is None or ref in referenced:  # self-ref or already collected
                 continue
             try:
-                referenced[ref] = registry[ref]
+                referenced[ref] = reader[ref]
             except KeyError as e:
                 raise ValueError(f"Referenced contract '{ref}' not found") from e
     return referenced
 
 
 def resolve_resources(
-    registry: CrossReader,
+    reader: CrossReader,
     release_spec: CrossDataPackageReleaseSpec,
     resolve_references: bool = True,
 ) -> dict[str, dict[str, Any]]:
     """Resolve the data for each resource according to the release specification.
 
     Args:
-        registry (CrossReader): The reader to fetch the data from.
+        reader (CrossReader): The reader to fetch the data from.
         release_spec (CrossDataPackageReleaseSpec): The release specification for
             the data package, including the metadata and data fetching instructions
             for each resource.
@@ -193,7 +193,7 @@ def resolve_resources(
     included_vars: list[CrossBaseVariable] = []
     for resource_spec in release_spec.resources:
         fetch_spec = resource_spec.data_instructions.fetch
-        var, df = fetch_data(registry, fetch_spec)
+        var, df = fetch_data(reader, fetch_spec)
         if df.empty:
             warnings.warn(
                 f"Fetched data for contract '{fetch_spec.contract}' is empty. "
@@ -219,7 +219,7 @@ def resolve_resources(
 
     # collect the resources referenced by the included variables (e.g. dimensions)
     if resolve_references:
-        referenced = collect_referenced_resources(registry, included_vars)
+        referenced = collect_referenced_resources(reader, included_vars)
         for ref_name, ref_var in referenced.items():
             if ref_name in my_resources:
                 # Already resolved in the first pass: the resource was listed
