@@ -1,5 +1,37 @@
 # CHANGELOG
 
+## v0.45.0 (2026-12-16)
+
+### Features
+
+
+- **add SubmissionHandler.validate_bundle to validate a bundle without a resolver** ([`175bc0f`](https://github.com/sweet-cross/crosscontract/commit/175bc0f0b232d9c3dcd7c032f39efb70545fff9a))
+
+  ## Summary `SubmissionHandler.validate_submission` runs three steps: the bundle against the Submission Contract's own `tableschema`, its unclaimed rows, and each target against the contract it names. Steps 1 and 2 need only the bundle and the Submission Contract, but a caller could not run them on their own without rebuilding them. The CROSS backend wants exactly that at upload, so a bundle that can never be processed is refused at once, while the targets are validated later during processing. This PR adds `validate_bundle()` for steps 1 and 2. Resolves #174.
+
+  ## Changes
+  - **`SubmissionHandler.validate_bundle(lazy: bool = True) -> None`**: validates the bundle against the `tableschema` with no resolver and every stored-value check off (a Submission Contract declares no keys), then raises `UnclaimedRowsError` with the rows no target claims. The coerced frame of the schema step is discarded, as before, so targets are still extracted from the bundle as delivered.
+  - **`validate_submission`** now calls `validate_bundle(lazy)`, then `validate_targets(...)`. It raises the same exceptions at the same points. The one behaviour change: step 1 no longer receives the resolver and the `check_existing_*` / `check_dimension_granularity` flags, which had no effect on a Submission Contract.
+  - **`UnclaimedRowsError` is unchanged** and carries the raw rows. Grouping them (e.g. into filter-value combinations with a count, as the backend's `422` does) stays with the caller.
+  - **Docs:** ADR 0011 states that the bundle steps can run on their own, without a resolver. The glossary gets a new entry **Bundle validation** (`SubmissionHandler.validate_bundle`) for the first two steps, and
+  **Submission validation** points to it. The user guide section "Validating against a local submission contract" (`docs/submitter/index.md`) shows `validate_bundle()` for checking a bundle without a client or resolver.
+
+  ## Testing
+  - New `TestValidateBundle` in `src/tests/handlers/test_validate_submission.py`: a conforming bundle passes without a resolver; a schema violation raises `SchemaValidationError` and unclaimed rows are not checked; unclaimed rows raise `UnclaimedRowsError` carrying the rows; step 1 receives only `lazy`, for both values.
+  - `TestFlagForwarding` asserts that the flags reach step 3 unchanged and that step 1 receives only `lazy` (renamed `test_defaults_reach_step_three` and `test_explicit_flags_reach_step_three`).
+  - The two sequence tests of `validate_submission` for a failing bundle and for unclaimed rows now assert only what `validate_submission` decides: the targets are not reached. What step 1 and step 2 do themselves is covered by `TestValidateBundle`.
+  - `uv run pytest src/tests/handlers/test_validate_submission.py`: 15 passed. `ruff check` and `ruff format` clean on the changed files. The full test suite was not run.
+
+  ## Notes for reviewer
+  - **`KeyError` for a missing filter column is still possible and still documented.** A field that is not `required` may today be missing from the data entirely, contrary to Frictionless, so a bundle without such a filter column passes step 1 and `_mask_target` raises `KeyError`. The fix is at its cause, in the schema adapter, and comes in the next PR (#179). That PR also removes the `KeyError` entries from the docstrings.
+  **The two PRs are rolled out together.**
+  - **Deliberately not done**, though suggested in comments on #174: making filter columns `required` (that also forbids empty values, but a column one target filters on may legitimately be empty in rows of other targets), and having the library produce the backend's grouped `validation_errors` format (it would change `UnclaimedRowsError`'s public API for a format only the backend needs).
+  - **No separate check for unknown routing values:** ADR 0004 holds that the routing column's permitted values cannot be derived from the targets, because explicit `filters` replace the routing filter. Every row no target claims is an unclaimed row.
+
+  <!-- described-head: 3937e16bba850f4cb428a0407a9b6aa7f0d28aa9 -->
+
+
+
 ## v0.44.1 (2026-12-16)
 
 ### Bug fixes
