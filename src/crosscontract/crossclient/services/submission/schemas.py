@@ -80,12 +80,6 @@ class ProcessingError(BaseModel):
     checks: list[CheckSummary] | None = Field(
         None, description="The totals per failed check"
     )
-    unclaimed_rows: list[dict[str, Any]] | None = Field(
-        None, description="Bundle rows no target claims"
-    )
-    unclaimed_total: int | None = Field(
-        None, description="The total number of unclaimed rows"
-    )
 
 
 class ProcessingOutcome(BaseModel):

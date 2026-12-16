@@ -23,6 +23,7 @@ STATUS_ERROR_MAPPING: dict[int, type[CrossClientError]] = {
 NAME_ERROR_MAPPING: dict[str, type[CrossClientError]] = {
     "ValidationError": ValidationError,
     "RequestValidationError": RequestValidationError,
+    "BundleUnclaimedRowsError": ValidationError,
 }
 
 
