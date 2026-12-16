@@ -426,8 +426,6 @@ class SubmissionHandler:
                 supply, or the granularity check meets a referenced dimension
                 the resolver cannot supply. Raised as is, not collected into a
                 `TargetValidationError`.
-            KeyError: A column named by a target's `filters` is absent from the
-                bundle and its field is not `required`.
             CrossClientError: With a resolver that reads from the CROSS
                 platform, a read failed. A contract or its stored data being
                 unreadable surfaces here rather than as a validation failure.

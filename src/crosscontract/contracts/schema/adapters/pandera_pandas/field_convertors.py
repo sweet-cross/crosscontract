@@ -47,12 +47,12 @@ class BaseFieldConverter(ABC, Generic[T]):
             "title": self.field.title,
             "description": self.field.description,
             "checks": self.get_checks(),
-            "required": self.field.constraints.required,
+            "required": True,
             "unique": self.field.constraints.unique,
             "coerce": True,  # Ensure the column is coerced to the correct dtype
         }
 
-        if not kwargs["required"]:
+        if not self.field.constraints.required:
             kwargs["nullable"] = True
 
         return kwargs

@@ -89,6 +89,13 @@ class TestValidData:
         result = pandera_schema.validate(valid_df)
         assert len(result) == 2
 
+    def test_nullable_field_must_be_present(
+        self, pandera_schema: pa.DataFrameSchema, valid_df: pd.DataFrame
+    ) -> None:
+        """A non-required value does not make the declared column optional."""
+        with pytest.raises(pa.errors.SchemaError, match="country"):
+            pandera_schema.validate(valid_df.drop(columns=["country"]))
+
     def test_string_numbers_are_coerced(self, pandera_schema: pa.DataFrameSchema):
         """The conversion sets coerce=True, so a CSV-shaped frame still lands on
         the declared types."""

@@ -42,10 +42,11 @@ class TestGetKwargs:
         assert kwargs["required"] is True
         assert "nullable" not in kwargs
 
-    def test_optional_field_is_nullable(self):
+    def test_optional_field_is_nullable_but_its_column_is_required(self) -> None:
+        """The field can contain nulls, but its column must be present."""
         field = StringField(name="label", constraints={"required": False})
         kwargs = StringFieldConverter(field).get_kwargs()
-        assert kwargs["required"] is False
+        assert kwargs["required"] is True
         assert kwargs["nullable"] is True
 
     def test_name_and_dtype_are_set(self):
