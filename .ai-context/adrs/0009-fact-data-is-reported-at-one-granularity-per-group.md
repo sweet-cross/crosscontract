@@ -73,7 +73,7 @@ sub-level split can always be completed rather than abandoned.
   defaults `False` on `BaseContract.validate_data` and
   `ContractResource.validate_dataframe`, and `add_data` does not set it, so an existing
   uploader opts in when ready. `CrossSubmitter.validate_submission` defaults it `True`,
-  beside the two key flags that are already `True` there: a submission is the strictest
+  beside `check_existing_foreign_key`, also `True` there: a submission is the strictest
   gate in the system, and `submit()` still raises `NotImplementedError`, so there is no
   installed base to break. This asymmetry is the grace period, and it is why no warn mode
   was built. Do not align the two defaults without deciding this again.

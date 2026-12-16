@@ -95,6 +95,3 @@ reads the format from the filename extension.
   `Submission`.
 - **Breaking:** `CrossSubmitter.validate_submission` takes a submission contract's name
   instead of a `SubmissionContract`.
-- **ADR 0007's claim that a `False` `check_existing_primary_key` suppresses primary-key
-  uniqueness entirely is wrong.** Uniqueness within the data is always checked; the flag
-  only adds the comparison with stored values.

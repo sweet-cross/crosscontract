@@ -131,11 +131,9 @@ its usual meaning would be a silent correctness bug, not a feature.
   A bundle primary key expressed something real — each delivered row is a distinct
   observation. That is now the target contracts' business: because the routing column is
   itself part of any identifying key, duplicated rows always land in the same target and
-  are caught by that contract's own primary key. But only if it declares one, and only if
-  the caller left `check_existing_primary_key` on. A caller that turns the key checks off
-  now has no duplicate detection anywhere in the pipeline. That is the caller asking for
-  exactly that, and it is stated in `validate_submission`'s docstring rather than left to
-  be discovered.
+  are caught by that contract's own primary key, which is checked within the target's
+  rows whatever the key flags say. But only if the target declares one: a target without
+  a primary key has no duplicate detection anywhere in the pipeline.
 
   External foreign keys go too, though they resolve to contracts that do exist and the
   read would work: the same reference is declared by the target contract that owns the

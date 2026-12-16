@@ -67,32 +67,23 @@ it, with nothing to compare against". So `validate_dataframe(df)` checks column
 constraints and, for a **Dimension**, the hierarchy — but not the primary key and not the
 foreign keys.
 
-This **reverses** the goal the design started from, which was that checks needing nothing
-from outside the data should be impossible to switch off. What survives is narrower: the
-caller can no longer *weaken* a check it has asked for — supplying values adds strictness
-and never removes any — but it can decline to ask.
+This narrows the goal the design started from, which was that checks needing nothing
+from outside the data should be impossible to switch off. The caller can no longer
+*weaken* a check it has asked for — supplying values adds strictness and never removes
+any — but it can decline to ask.
 
-The cost is real and worth stating: `to_pandera_schema()` called bare returns a schema
-that permits duplicate keys, and `BaseContract.validate_data(df)` with no resolver
-validates types and dimension structure only. Whoever wants the key checked must say so,
-including when there is nothing stored to compare against.
+For a **Contract**'s primary key the goal holds. `BaseContract.validate_data` always
+passes `[]` when stored keys are not requested, so a Contract's data is checked for
+duplicated and missing key values whatever `check_existing_primary_key` says; the flag
+governs only the comparison with stored keys. Checking a key within the data needs
+nothing from outside it, and data with a duplicated key is never valid. Server-side
+submission validation needs exactly that: each target's rows must be unique within
+themselves but are never compared against stored data. A bare `validate_data(df)`, and
+with it the client's `add_data(df)`, therefore rejects duplicate keys.
 
-> **Amended 2026-09-13.** For the primary key, the original goal returns at the contract
-> level. `BaseContract.validate_data` now always passes `[]` when stored keys are not
-> requested, so a **Contract**'s data is checked for duplicated and missing key values
-> whatever `check_existing_primary_key` says; the flag governs only the comparison with
-> stored keys. Checking a key within the data needs nothing from outside it, and data
-> with a duplicated key is never valid.
->
-> The trigger was server-side submission validation: each target's rows must be unique
-> within themselves but are never compared against stored data, a combination the flag
-> could not express. The consequence is that a bare `validate_data(df)` — and with it the
-> client's `add_data(df)` — now rejects duplicate keys.
->
-> The schema-level entry points are unchanged: `TableSchema.validate_dataframe(df)` and
-> `to_pandera_schema()` called bare still leave the primary key unchecked, and the
-> `None` / empty-collection distinction above still holds there. Foreign keys stay opt-in
-> everywhere — an external reference needs outside values to mean anything.
+The cost sits at the schema level: `TableSchema.validate_dataframe(df)` and
+`to_pandera_schema()` called bare leave the primary key unchecked. Foreign keys stay
+opt-in everywhere — an external reference needs outside values to mean anything.
 
 ## Why a check is identified by its failure message
 
@@ -125,8 +116,7 @@ acknowledged rather than liked: the report parser depends on the exact wording o
 
 - **An unchecked external reference is silent.** With no supplied values a foreign key
   naming another contract yields no check, and the frame validates exactly like one where
-  the reference held. This retires the `ValueError` that
-  [ADR 0005](0005-one-contract-resolver-supplies-definitions-and-values.md) kept.
+  the reference held.
 - **One mistake, one message, where the rules allow it.** Where two rules could both fire
   on one defect, the rule that does not own it should stay silent. `IsValidPrimaryKey`
   achieves this by unpacking into one check per sub-rule. The dimension hierarchy does

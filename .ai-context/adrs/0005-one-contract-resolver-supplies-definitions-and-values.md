@@ -83,31 +83,16 @@ A null-object resolver returning empty frames is **not** a substitute: an empty 
 means the referenced table exists and holds no rows, which fails every referring row.
 `None` is the only safe way to say "I have no source".
 
-## Why `None` and `[]` differ, for external foreign keys only
+## Why `None` and `[]` differ
 
-Three states, and only one combination is an error:
+`None` means "I am not checking this": the check is left out and nothing is raised. That
+holds for the primary key, for the foreign keys as a whole, and for an external reference
+whose values a caller leaves out, so silence is a choice rather than an omission. A
+self-reference with no supplied values is checked against the data's own rows.
 
-| supplied values | meaning |
-|---|---|
-| absent, external reference | cannot validate — raises |
-| absent, self-reference | validate against the data's own rows |
-| empty list | the referenced table exists and is empty — every non-null row fails |
-
-An empty referenced table is a *validation result*, not an inability. For a primary key
-the distinction does not arise: no stored keys and an empty set of them both leave
-uniqueness to be checked within the data.
-
-> **Amended 2026-08-30.** The first row no longer holds: an external reference with no
-> supplied values is left unchecked and nothing is raised. The reasoning above was correct
-> when written — there was then no other way for a caller to say "I am not checking this
-> one" — and a caller now has one, so silence is a choice rather than an omission.
->
-> The closing sentence has also stopped holding. `None` and `[]` now differ for the
-> primary key too: `None` leaves it unchecked, `[]` checks it within the data alone. The
-> `[]` semantics in the third row survive untouched.
->
-> See [ADR 0006](0006-validation-is-a-set-of-check-objects.md). Everything else in this
-> ADR stands.
+An empty list is a *validation result*, not an inability: the referenced table exists and
+is empty, so every non-null referring row fails. For a primary key, `[]` means no stored
+keys, and the key is checked within the data alone. See ADR 0006.
 
 ## Why a Protocol with `@abstractmethod`, not an ABC
 
@@ -140,10 +125,8 @@ inherit an empty body and return `None`. Only the combination gives both.
 - **Bridging async to a synchronous `get_data` is the implementor's problem.** This
   package has no `async def` and stays that way; how a server reaches its database from
   a synchronous method is not this protocol's concern.
-- **Internal consistency is not yet unconditional.** A `False` flag currently suppresses
-  the whole check rather than only its stored-value half, so uniqueness within the data
-  and self-referencing foreign keys go unchecked on the default path. This matches the
-  client's previous behaviour, so nothing regressed — but the flag *names* promise more
-  than the validator delivers. Closing that gap is a change to the validator and is
-  planned separately; see *Why the key checks are opt-in* in
-  [ADR 0006](0006-validation-is-a-set-of-check-objects.md).
+- **The foreign-key flag governs the whole check.** A `False`
+  `check_existing_foreign_key` suppresses the foreign keys entirely, so self-referencing
+  foreign keys go unchecked on the default path. The primary key is different: it is
+  always checked within the data, and `check_existing_primary_key` governs only the
+  comparison with stored keys (ADR 0006).

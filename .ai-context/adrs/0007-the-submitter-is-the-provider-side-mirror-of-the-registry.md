@@ -1,9 +1,8 @@
 # The Submitter is the provider-side mirror of the Registry
 
 > **Superseded in part 2026-10-17** by [ADR 0011](./0011-submission-execution-lives-in-handlers-transport-in-crossclient.md): the **Submission handler** now runs the
-> whole **Submission validation** and owns its policy, `CrossSubmitter` passes through
-> by name, and `check_existing_primary_key` defaults to `False`. A `False` value does not
-> suppress primary-key uniqueness within the data, contrary to the last bullet below.
+> whole **Submission validation** and owns its policy, and `CrossSubmitter` passes through
+> by name.
 
 `CrossSubmitter` is the **Data provider**'s entry point to the CROSS platform, the mirror
 of `CrossRegistry` on the write side: constructed from credentials (or a `CrossClient`),
@@ -56,10 +55,9 @@ enforces.
   so a local pass over a locally-coerced frame would answer a question about data the
   platform never sees. Coercion can also change routing, since **Target** filters match a
   column's string form.
-- **`check_existing_primary_key` and `check_existing_foreign_key` default to `True`
-  here**, against the `False` used everywhere else in the package. Those defaults exist
-  because a **Contract resolver** is optional elsewhere; on the submitter one always
-  exists, so the justifying condition is absent. It matters: a `False`
-  `check_existing_primary_key` suppresses primary-key uniqueness *entirely*, not merely
-  its stored-value half, and a one-call "is my bundle OK?" that skips key checks does not
-  keep the promise the class makes.
+- **`check_existing_foreign_key` defaults to `True` here**, as on the **Submission
+  handler**, against the `False` on `validate_data` and the client's
+  `validate_dataframe`. That `False` exists because a **Contract resolver** is optional
+  there; on the submitter one always exists, so the justifying condition is absent.
+  `check_existing_primary_key` defaults to `False`, for the reason ADR 0011 gives; the
+  primary key is still checked within each target's rows.

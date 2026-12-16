@@ -71,14 +71,11 @@ aggregates must not assume otherwise.
   with a non-numeric measured outcome — a binding constraint name, a dominant technology
   per country/year — can no longer be a ValueVariable. `GLOSSARY.md` records General's fate
   as undecided; this decision settles it in favour of keeping it.
-- **The uniqueness claim is stronger than what runs.** The definition says the key
-  identifies a *unique* row, but the primary key check is opt-in and off by default
-  ([ADR 0006](0006-validation-is-a-set-of-check-objects.md)) — `to_pandera_schema()`
-  called bare permits duplicate keys. So on the ordinary path nothing verifies the
-  declaration that downstream code is now entitled to trust. Making the check
-  unconditional for a ValueVariable would need no **Contract resolver**, being the
-  empty-collection case — but it is a question about validation, not about what a
-  ValueVariable is, and this decision deliberately does not answer it.
+- **The uniqueness claim holds where a Contract's data is validated.** The definition
+  says the key identifies a *unique* row, and validating a **Contract**'s data always
+  checks its primary key within the data, with no **Contract resolver** needed
+  (ADR 0006). Only the schema-level conversion called bare, `to_pandera_schema()`,
+  permits duplicate keys.
 - **The rule catches string mistakes, not integer ones.** A `year: integer` column omitted
   from the key is, by rule 2, a perfectly good measure, and no validator fires. Only the
   uniqueness check above would catch it.

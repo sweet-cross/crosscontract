@@ -110,7 +110,7 @@ validation**), dependency check
 **Data validation**:
 Tabular data checked against a **Contract** — types, constraints, and keys. Meaningful
 without a **Contract resolver**, which is required only to check against **Existing
-values**; without one, keys are still checked *within* the data at hand.
+values**; without one, the primary key is still checked *within* the data at hand.
 _Avoid_: schema validation, dataframe validation
 
 **Contract resolver**:
@@ -159,7 +159,8 @@ Turning a **Schema** into the checks a **Data validation** runs, in one place, t
 **Existing values** as optional inputs. A caller supplies values, never checks, so it can
 inform a check but cannot weaken one it has asked for. Supplying nothing for a group of
 keys leaves those checks out entirely; supplying an empty collection runs them with
-nothing to compare against.
+nothing to compare against. A foreign key to another **Contract** left without values of
+its own stays out.
 _Avoid_: assembly, check building
 
 ### Roles
