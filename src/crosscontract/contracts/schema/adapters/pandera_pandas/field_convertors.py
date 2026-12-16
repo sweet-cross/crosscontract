@@ -47,7 +47,8 @@ class BaseFieldConverter(ABC, Generic[T]):
             "title": self.field.title,
             "description": self.field.description,
             "checks": self.get_checks(),
-            "required": self.field.constraints.required,
+            "required": True,
+            "nullable": not self.field.constraints.required,
             "unique": self.field.constraints.unique,
             "coerce": True,  # Ensure the column is coerced to the correct dtype
         }

@@ -134,7 +134,7 @@ class PydanticAdapter(AbstractAdapter):
         if required:
             return (python_type, Field(..., **kwargs))
         else:
-            return (python_type | None, Field(default=None, **kwargs))
+            return (python_type | None, Field(..., **kwargs))
 
     @staticmethod
     def _setup_kwargs(field: BaseField) -> dict[str, Any]:

@@ -36,17 +36,17 @@ from crosscontract.contracts.schema.fields import (
 class TestGetKwargs:
     """Test the shared kwargs assembly on the base converter."""
 
-    def test_required_field_is_not_nullable(self):
-        field = StringField(name="label", constraints={"required": True})
-        kwargs = StringFieldConverter(field).get_kwargs()
-        assert kwargs["required"] is True
-        assert "nullable" not in kwargs
+    @pytest.mark.parametrize("required", [True, False])
+    def test_every_field_is_a_column_the_data_must_contain(self, required: bool):
+        """Frictionless `required` says nothing about leaving the column out."""
+        field = StringField(name="label", constraints={"required": required})
+        assert StringFieldConverter(field).convert().required is True
 
-    def test_optional_field_is_nullable(self):
-        field = StringField(name="label", constraints={"required": False})
-        kwargs = StringFieldConverter(field).get_kwargs()
-        assert kwargs["required"] is False
-        assert kwargs["nullable"] is True
+    @pytest.mark.parametrize("required", [True, False])
+    def test_only_a_non_required_field_is_nullable(self, required: bool):
+        """`required` maps to `nullable` alone."""
+        field = StringField(name="label", constraints={"required": required})
+        assert StringFieldConverter(field).convert().nullable is not required
 
     def test_name_and_dtype_are_set(self):
         field = IntegerField(name="age")

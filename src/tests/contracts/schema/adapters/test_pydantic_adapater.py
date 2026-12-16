@@ -69,12 +69,13 @@ class TestNumericFieldConversion:
         assert python_type is int
         assert field_info.is_required()
 
-    def test_optional_field_defaults_to_none(self, adapter: PydanticAdapter):
+    def test_optional_field_is_required_but_accepts_none(
+        self, adapter: PydanticAdapter
+    ):
         field = IntegerField(name="year", constraints={"required": False})
         python_type, field_info = adapter._convert_numeric_field(field)
-        # optional fields become Union[int, None]
-        assert field_info.default is None
-        assert not field_info.is_required()
+        assert python_type == int | None
+        assert field_info.is_required()
 
     # --- Minimum / maximum constraints ---
 
@@ -192,11 +193,13 @@ class TestStringFieldConversion:
         _, field_info = adapter._convert_string_field(field)
         assert field_info.is_required()
 
-    def test_optional_field_defaults_to_none(self, adapter: PydanticAdapter):
+    def test_optional_field_is_required_but_accepts_none(
+        self, adapter: PydanticAdapter
+    ):
         field = StringField(name="country", constraints={"required": False})
-        _, field_info = adapter._convert_string_field(field)
-        assert field_info.default is None
-        assert not field_info.is_required()
+        python_type, field_info = adapter._convert_string_field(field)
+        assert python_type == str | None
+        assert field_info.is_required()
 
     # --- String length constraints ---
 
@@ -316,11 +319,13 @@ class TestDatetimeFieldConversion:
         _, field_info = adapter._convert_datetime_field(field)
         assert field_info.is_required()
 
-    def test_optional_field_defaults_to_none(self, adapter: PydanticAdapter):
+    def test_optional_field_is_required_but_accepts_none(
+        self, adapter: PydanticAdapter
+    ):
         field = DateTimeField(name="created_at", constraints={"required": False})
-        _, field_info = adapter._convert_datetime_field(field)
-        assert field_info.default is None
-        assert not field_info.is_required()
+        python_type, field_info = adapter._convert_datetime_field(field)
+        assert python_type == datetime | None
+        assert field_info.is_required()
 
     # --- Minimum / maximum constraints ---
 
@@ -487,13 +492,15 @@ class TestListFieldConversion:
         _, field_info = adapter._convert_list_field(field)
         assert field_info.is_required()
 
-    def test_optional_field_defaults_to_none(self, adapter: PydanticAdapter):
+    def test_optional_field_is_required_but_accepts_none(
+        self, adapter: PydanticAdapter
+    ):
         field = ListField(
             name="tags", itemType="string", constraints={"required": False}
         )
-        _, field_info = adapter._convert_list_field(field)
-        assert field_info.default is None
-        assert not field_info.is_required()
+        python_type, field_info = adapter._convert_list_field(field)
+        assert python_type == list[str] | None
+        assert field_info.is_required()
 
     # --- minLength / maxLength constraints ---
 

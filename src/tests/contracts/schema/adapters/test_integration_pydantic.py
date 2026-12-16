@@ -134,6 +134,21 @@ class TestListFieldValidation:
         instance = Model(tags=None)
         assert instance.tags is None
 
+    def test_optional_list_must_be_present(self, make_model):
+        """A field that is not required may be None, but its key must be given."""
+        Model = make_model(
+            [
+                {
+                    "name": "tags",
+                    "type": "list",
+                    "itemType": "string",
+                    "constraints": {"required": False},
+                }
+            ]
+        )
+        with pytest.raises(ValidationError, match="tags"):
+            Model()
+
     def test_empty_list_accepted_when_no_min_length(self, make_model):
         Model = make_model(
             [

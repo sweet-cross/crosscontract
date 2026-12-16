@@ -96,6 +96,15 @@ class TestValidateBundle:
                 handler.validate_bundle()
         unclaimed_rows.assert_not_called()
 
+    def test_a_missing_optional_filter_column_fails_the_schema_step(
+        self, contract, full_bundle
+    ) -> None:
+        """`year` filters `t_year` but is not required: leaving it out fails step
+        1 rather than reaching the filters as a `KeyError`."""
+        handler = SubmissionHandler(contract, full_bundle.drop(columns="year"))
+        with pytest.raises(SchemaValidationError):
+            handler.validate_bundle()
+
     def test_unclaimed_rows_raise_with_the_rows(self, contract) -> None:
         """Step 2 fails, carrying the rows no target claims."""
         df = bundle(("a", "CH", 2020, 1.0), ("b", "DE", 2020, 2.0))
