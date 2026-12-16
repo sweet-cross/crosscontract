@@ -84,8 +84,9 @@ ingest client
 The owner of submitted data on the **CROSS platform**. A caller acts *on behalf of* one
 project when writing or deleting data — named explicitly, or inferred by the platform
 when the caller belongs to exactly one. Reads are not narrowed this way: they span every
-project the caller may read. A **Contract** itself belongs to no project; only the rows
-stored under it do.
+project the caller may read. A **Contract** belongs to no project, except a **Submission
+contract**, which is owned by the project that submits through it; otherwise only the rows
+stored under a **Contract** do.
 _Avoid_: workspace, tenant, organisation, group
 
 ### Validation
@@ -221,8 +222,9 @@ _Avoid_: attribute, tag, descriptor (a **Field descriptor** is a different thing
 **General**:
 The legacy fallback **contract type**, predating the typed contracts. Any tabular
 contract that isn't a **Variable** or a **Dimension** (e.g. a mapping/bridge or lookup
-table). Should no longer be chosen for new contracts; whether it is deprecated or kept as
-a generic escape hatch is undecided.
+table). New contracts should name a typed **contract type**; General remains the fallback
+when none is named. Whether it is deprecated or kept as a generic escape hatch is
+undecided.
 
 The **General** *table type* is not legacy in the same way, and this is the one place
 the two vocabularies visibly come apart: **Submission** maps onto it, so the structural
@@ -263,9 +265,9 @@ by its **name** (`id`) and shown by its **label**.
 _Avoid_: entry, element, category value (pick "member")
 
 **"other" entry**:
-The catch-all sentinel **member** every hierarchical **Dimension** carries — `other` at
-the root, `<parent_id>_other` at each sub-level — so uncategorised data has a home and the
-**Sum invariant** still holds.
+The catch-all sentinel **member** every hierarchical **Dimension** carries — `other` among
+the roots, `<parent_id>_other` among each parent's children — so uncategorised data has a
+home and the **Sum invariant** still holds.
 
 ### Release and distribution
 
@@ -278,7 +280,7 @@ _Avoid_: file descriptor, dataset (when meaning the bound resource)
 **Data specification**:
 The file-binding part a bare **Contract** lacks — `path`, `format` (`csv` | `parquet`),
 `encoding`, and the derived `profile` — that turns a **Contract** into a **Data Resource**.
-`format` is chosen; the rest is derived from it.
+`format` is chosen; `path` and `profile` are derived from it.
 
 **Data Package**:
 A bundle of **Data Resources** plus package-level metadata, distributed as a single zip
@@ -415,7 +417,8 @@ right name for that step alone), submission check
 - A **Dimension** references only itself (member → parent member); it never references
   another Dimension.
 - A hierarchical **Dimension** is a strict tree of **Members** across **Levels**, with an
-  **"other" entry** per level — together these give the **Sum invariant**.
+  **"other" entry** per sibling group (the members sharing one parent, or the roots) —
+  together these give the **Sum invariant**.
 - The **CROSS platform** stores **Contracts** and data.
 - The **Reader** and the **Submitter** are the two role-facing layers over one
   **Client**: the **Reader** reads **Variables** for a **Data consumer**, the

@@ -1,7 +1,7 @@
 # Contract metadata follows Frictionless, with deliberate deviations
 
 The `CrossMetaData` provenance/licensing fields (`contributors`, `sources`,
-`licenses` — defined in `metadata_models.py` as `Contributor`, `DataSource`,
+`licenses` — defined in `metadata_models.py` as `Contributor`, `Source`,
 `License`) follow the [Frictionless Data](https://specs.frictionlessdata.io/)
 vocabulary so the schema interops with the wider ecosystem, but depart from it
 on a few points by design. A DCAT-CH / DCAT-AP adapter is planned for a later
@@ -20,7 +20,7 @@ Frictionless:
 - **Narrower `role` set.** `ContributorRoles` is restricted to `author`,
   `maintainer`, `contributor` (Frictionless also allows `publisher`,
   `wrangler`).
-- **No extra fields.** `Contributor`, `DataSource`, and `License` are
+- **No extra fields.** `Contributor`, `Source`, and `License` are
   `extra="forbid"` — a misspelled key fails validation rather than being
   silently dropped.
 
@@ -31,7 +31,8 @@ The deviations above belong to the **curated CROSS models** in `metadata_models.
 `_standards/frictionless/` package provides a **faithful, permissive mirror** of
 the upstream standard: `Source`, `License`, `Contributor`, and the
 `Data Resource` / `Data Package` descriptors, all `extra="allow"` and with the
-full Frictionless `role` set. The two coexist on purpose:
+full Frictionless `role` set. Each curated model is a narrowed subclass of its
+mirror class:
 
 - The **mirror** exists for interop — validating or round-tripping arbitrary
   Frictionless descriptors without losing unknown keys. It does *not* impose the
@@ -39,8 +40,7 @@ full Frictionless `role` set. The two coexist on purpose:
 - The **curated models** stay the strict, CROSS-facing types; the deviations
   listed above are theirs alone.
 
-Keep them separate — do not collapse the curated models onto the mirror (that
-would re-admit extra fields and the wider `role` set), and do not push CROSS
-deviations into the mirror (that would make it an unfaithful copy of the
-standard). Wiring the two together (e.g. the curated models as narrowed views of
-the mirror) is deferred.
+Narrow only in the subclass — do not use the mirror classes in place of the curated
+models (that would re-admit extra fields and the wider `role` set), and do not push
+CROSS deviations into the mirror (that would make it an unfaithful copy of the
+standard).

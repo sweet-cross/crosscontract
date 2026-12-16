@@ -5,8 +5,7 @@
 > `exceptions/`; `submission/` holds only `CrossSubmitter` plus re-exports.
 
 > **Superseded in part 2026-10-22** (#134): the Excel specs live in `contracts/readers/`
-> and every Excel reader in `handlers/readers/`. The bundle readers no longer require an
-> `excel_processor`: without one, the workbook's first sheet is read as one long sheet.
+> and every Excel reader in `handlers/readers/`.
 
 The declarative parts of a **Submission contract** live below the client: the contract and
 its extraction specs (`SubmissionContract`, `ExtractionInstructions`, `Target`) in
@@ -55,8 +54,9 @@ sequences the other.
   conversation and in grep results, name the full path.
 - **The Excel reader has two layers.** `read_excel_workbook_bytes(processor, field_names,
   data)` in `transformations/excel/` does the work. `read_excel_bundle_bytes(contract, data)`
-  and `read_excel_bundle(contract, filename)` in `submission/excel_processing.py` check that
-  the contract has an `excel_processor` and pass its sheets and `tableschema` field names on.
+  and `read_excel_bundle(contract, filename)` in `submission/excel_processing.py` pass the
+  contract's `excel_processor` sheets and `tableschema` field names on; without an
+  `excel_processor`, they read the workbook's first sheet as one long sheet.
 - **Public import paths are unchanged.** `SubmissionContract` is still importable from
   `crosscontract` and `crosscontract.submission`, and now also from `crosscontract.contracts`.
   `crosscontract.submission.extraction` and `crosscontract.submission.excel_processing`'s

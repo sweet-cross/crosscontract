@@ -3,16 +3,15 @@
 The release layer is an **adapter** from CROSS **Contracts** to a Frictionless
 **Data Package**, parameterised by how each resource's data is obtained. It holds
 only specification models — `CrossDataPackageReleaseSpec` and
-`CrossDataResourceReleaseSpec` — plus a single
-`create_data_package(registry: CrossRegistry, release_spec, fn_out)` function that
-fetches through the **Registry**, overlays the spec, and writes a zip. Its output
+`CrossDataResourceReleaseSpec` — plus a single `create_data_package` function that
+fetches through the **Reader**, overlays the spec, and writes a zip. Its output
 type is the faithful, permissive `_standards.frictionless` `DataResource` /
 `DataPackage` directly. We **retired** the bespoke `CrossDataResource` and
 `CrossDataPackage` descriptor classes.
 
-> Accepting a `CrossClient` as `source` (promoted to a `CrossRegistry`) is the
+> Accepting a `CrossClient` as `source` (promoted to a `CrossReader`) is the
 > intended end state but **not yet implemented**: the current signature takes a
-> `CrossRegistry` directly.
+> `CrossReader` directly.
 
 ## Why
 
@@ -40,10 +39,10 @@ moves to where it can't be violated rather than living in a descriptor class:
   field-by-field by the spec; a **Data Package** has no contract to default from,
   so its metadata is authored wholesale.
 - **The dimension-egress corner dissolves.** The adapter fetches every contract
-  through the **Registry**, i.e. via the trusted `from_server` path, which
+  through the **Reader**, i.e. via the trusted `from_server` path, which
   regenerates a Dimension's rigid schema from template. The adapter embeds that
   trusted schema; `from_contract` is never called on a local contract.
-- **The fetch layer is untouched.** `ContractResource` (the Registry/Client
+- **The fetch layer is untouched.** `ContractResource` (the Reader/Client
   per-contract handle) keeps fetching data and exposing the contract. It is a
   different thing from the retired `CrossDataResource` despite the near-identical
   name.

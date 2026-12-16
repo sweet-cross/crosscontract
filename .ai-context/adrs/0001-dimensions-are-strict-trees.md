@@ -1,8 +1,9 @@
 # Hierarchical Dimensions are strict trees with mandatory `other` entries
 
 Every hierarchical **Dimension** is modelled as a strict tree: each member references
-exactly one parent at the level above (level 0 has none), and each level carries a
-catch-all `other` / `<parent_id>_other` member to absorb uncategorised data. We chose
+exactly one parent at the level above (level 0 has none), and each sibling group — the
+members sharing one parent, or the roots — carries a catch-all `other` /
+`<parent_id>_other` member to absorb uncategorised data. We chose
 this so the **Sum invariant** holds — summing leaf values always equals the totals at any
 level, with no double-counting and no leakage — which lets consumers aggregate freely
 across any combination of dimensions without reasoning about overlap.
