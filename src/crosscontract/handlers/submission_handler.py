@@ -54,8 +54,7 @@ class SubmissionHandler:
             contract (SubmissionContract): The contract describing the bundle and
                 how it is split into targets.
             bundle (pd.DataFrame): The submitted data, conforming to the
-                contract's `tableschema`. Every column named by a target's
-                `filters` must be present.
+                contract's `tableschema`.
         """
         self.contract = contract
         self.bundle = bundle.copy()
@@ -72,10 +71,6 @@ class SubmissionHandler:
 
         Returns:
             pd.Series: A boolean mask over the bundle's index.
-
-        Raises:
-            KeyError: If a column named by the target's `filters` is absent from
-                the bundle.
         """
         mask = pd.Series(True, index=self.bundle.index)
         for column, value in target.filters.items():
@@ -94,8 +89,7 @@ class SubmissionHandler:
                 after applying the target's transformation profile and transformations.
 
         Raises:
-            KeyError: If no target with the given name exists, or if a column
-                named by the target's `filters` is absent from the bundle.
+            KeyError: If no target with the given name exists.
         """
         df = self.extract_target_data(target_name)
         df = self.transform_target_data(df, target_name)
@@ -111,8 +105,7 @@ class SubmissionHandler:
             pd.DataFrame: A DataFrame containing the rows claimed by the target.
 
         Raises:
-            KeyError: If no target with the given name exists, or if a column
-                named by the target's `filters` is absent from the bundle.
+            KeyError: If no target with the given name exists.
         """
         target = self.contract.extraction.get_target(target_name)
         return self.bundle[self._mask_target(target)]
@@ -168,10 +161,6 @@ class SubmissionHandler:
         Returns:
             pd.DataFrame: The unclaimed rows, keeping their index labels. Empty
                 when every row is claimed.
-
-        Raises:
-            KeyError: If a column named by any target's `filters` is absent from
-                the bundle.
         """
 
         claimed = pd.Series(False, index=self.bundle.index)
@@ -234,8 +223,7 @@ class SubmissionHandler:
                 contract cannot be resolved, if the provided contract's name
                 does not match the target's contract, or if the check flags are
                 set but no resolver is provided.
-            KeyError: If no target with the given name exists, or if a column
-                named by the target's `filters` is absent from the bundle.
+            KeyError: If no target with the given name exists.
             SchemaValidationError: If the target's data fails schema validation
                 against the contract.
         """
@@ -326,8 +314,7 @@ class SubmissionHandler:
                 one entry per failing target.
             ValueError: If a target's contract cannot be resolved. Raised for the
                 first target that hits it, rather than collected.
-            KeyError: If a named target does not exist, or if a column named by a
-                target's `filters` is absent from the bundle.
+            KeyError: If a named target does not exist.
         """
         targets = (
             targets
@@ -377,8 +364,6 @@ class SubmissionHandler:
                 checked.
             UnclaimedRowsError: Step 2. The bundle holds rows no target claims,
                 which extraction would silently drop. Carries the rows.
-            KeyError: A column named by a target's `filters` is absent from the
-                bundle and its field is not `required`.
 
         Examples:
             ```python
@@ -472,8 +457,6 @@ class SubmissionHandler:
                 supply, or the granularity check meets a referenced dimension
                 the resolver cannot supply. Raised as is, not collected into a
                 `TargetValidationError`.
-            KeyError: A column named by a target's `filters` is absent from the
-                bundle and its field is not `required`.
             CrossClientError: With a resolver that reads from the CROSS
                 platform, a read failed. A contract or its stored data being
                 unreadable surfaces here rather than as a validation failure.

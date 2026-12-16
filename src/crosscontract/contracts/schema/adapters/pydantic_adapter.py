@@ -124,17 +124,16 @@ class PydanticAdapter(AbstractAdapter):
 
         Args:
             python_type (type): The Python type of the field.
-            required (bool): Whether the field is required or not.
+            required (bool): Whether the value must not be None. The key is
+                required either way.
             kwargs (dict[str, Any]): The keyword arguments for the pydantic Field.
 
         Returns:
             tuple[type, FieldInfo]: A tuple containing the Python type and the
                 pydantic FieldInfo.
         """
-        if required:
-            return (python_type, Field(..., **kwargs))
-        else:
-            return (python_type | None, Field(default=None, **kwargs))
+        field_type = python_type if required else python_type | None
+        return (field_type, Field(..., **kwargs))
 
     @staticmethod
     def _setup_kwargs(field: BaseField) -> dict[str, Any]:
