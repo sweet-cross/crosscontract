@@ -1,5 +1,65 @@
 # CHANGELOG
 
+## v0.44.0 (2026-12-16)
+
+### Chores
+
+
+- **migrate agent instructions and align the context docs with the code** ([`a5ff47f`](https://github.com/sweet-cross/crosscontract/commit/a5ff47fc95c730ca43c97019ba6431ea596dff21))
+
+  ## Summary This branch moves the agent instructions to `AGENTS.md` and `.agents/rules/`, then works through a context audit of the ADRs, the glossary and the rule files. The ADRs and the glossary had drifted from the code: they contradicted it and each other, still described the package layout from before the `services/` move, said the same thing in several places, and had collected amendment notes instead of being rewritten. They now say what the code does, keep each fact in one place, and follow their formats. One small code change comes with it: `create_data_package`'s first parameter is renamed from `registry` to `reader`.
+
+  ## Changes
+  - **Agent instructions:** `CLAUDE.md` becomes `AGENTS.md`, on the current init-repo-for-agents template, with a `CLAUDE.md` that imports it. The rules move from `.claude/rules/` to `.agents/rules/`. The retired `.ai-context/_delete/` folder and `.github/copilot-instructions.md` are removed. A new "Where to look" bullet points to the Frictionless JSON Schemas in `.ai-context/additional_info/`.
+  - **Contradictions with the code resolved**, the code being right each time:
+    - The primary key is always checked within the data.
+    - The submitter's key-flag defaults.
+  - The submission flow: `submit` works, the handler runs the Submission validation, and unclaimed rows raise.
+  - The metadata models are narrowed subclasses of the Frictionless mirror, and the class is `Source`.
+  - The bundle readers read the first sheet when there is no `excel_processor`.
+    - An "other" entry is required per sibling group, not per level.
+    - A Submission contract belongs to a project.
+  - The rule files now apply `-> None` and test classes to new or changed tests only, and polyfactory stays opt-in.
+  - **One home per fact:** primary-key semantics and Derivation live in ADR 0006. Submission validation, its flag defaults and unclaimed rows live in ADR 0011. The import graph is in `AGENTS.md`, and root exports are in ADR 0013. Everywhere else points to them. Import order and builtin generics leave `python.md`, because ruff's `I` and `UP` rules enforce them.
+  - **ADRs rewritten in place against the current package layout** (`contracts/`, `handlers/`, `crossclient/`, `services/`). The "Superseded in part" and "Amended" notes are folded into the text, and ADR 0013's "older ADRs keep the old paths" is removed.
+  - **ADR format:**
+  - Every ADR has a `Date:` line and has lost its history, status, rollout steps and mechanics.
+    - ADRs 0004–0006 shrink from 126–169 lines to 73–79.
+    - ADR 0006's Check description amendment becomes the new ADR 0015.
+    - In all, the ADRs go from 1,231 to 701 lines.
+  - **Glossary format:**
+    - New terms: **Bundle**, **Replace key** and **Excel layout**.
+    - Removed: the Relationships and Example dialogue sections.
+  - Definitions are at most two sentences, with `_Code_` lines and ADR pointers.
+  - Rows claimed by more than one target are now listed under Flagged ambiguities.
+    - It shrinks from 491 to 339 lines.
+  - **Breaking:** `create_data_package(registry=...)` is now `create_data_package(reader=...)`.
+    - The tests and the example in `docs/release/index.md` are updated.
+  - `main_dev.py` now builds a `CrossReader` and passes `reader=`. Before this change it would have raised `TypeError`.
+  - The private helpers in `services/package_creator/_resolve_resource.py` (`fetch_data`, `collect_referenced_resources`, `resolve_resources`) rename their parameter to `reader` too. All their callers pass it positionally.
+
+  ## Testing
+  - `uv run pytest` on `test_create_data_package.py` and `test_resolve_resource.py` in `src/tests/services/package_creator/`: 46 passed after the helper rename. `ruff check` and `ruff format` are clean on the three files changed in the last commit.
+  - The author reported the full test suite and mypy as green after the `create_data_package` rename. Neither has been re-run since the helper rename. The rest of the branch changes documentation only.
+
+  ## Notes for reviewer
+  - **The squash title must keep its `!`.** The parameter rename breaks anyone passing `registry=` by keyword.
+  - **The ADR rewrites delete text on purpose.** Plans and open questions that are not decisions were dropped:
+    - ADR 0003's intended end state of accepting a `CrossClient`.
+    - ADR 0013's deprecation warning for `CrossRegistry` (#132).
+    - ADR 0014's question about extracting from the coerced bundle (#152).
+  - The glossary's "General: deprecate or keep is undecided", which ADR 0008 already settles.
+
+  If any of these should still be tracked, it belongs in an issue.
+  - **Not addressed here:**
+  - `docs/contracts/metadata.md` still documents and imports `DataSource`, which is now `Source`.
+    - The filenames of ADRs 0007 and 0010 still carry their old titles.
+  - `python.md`'s "imports use `from crosscontract import ...`" seems to contradict AGENTS.md's rule that code inside the package never imports from the root.
+
+  <!-- described-head: 68788ba0f6d138e441d3f55f3cfd2f3f9da9c02b -->
+
+
+
 ## v0.43.0 (2026-12-02)
 
 ### Features
