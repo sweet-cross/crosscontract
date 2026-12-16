@@ -81,9 +81,9 @@ it; `CrossSubmitter.submit(name, df, filename=None, validate=True)` passes throu
 are no per-check flags: `validate` switches the whole local validation on or off, and
 custom checks go through `validate_submission` followed by `submit(..., validate=False)`.
 `filename` is a stem; `.parquet` is appended, and without one the file is named after the
-contract and the UTC upload time. The service's private `_upload_submission(name, file,
-filename)` sends a file unchanged, so `submit_file` (#119) can reuse it; the platform
-reads the format from the filename extension.
+contract and the UTC upload time. `submit_file` reads a bundle file into a frame and goes
+through `submit`, so every upload reaches the platform as parquet; the platform reads the
+format from the filename extension.
 
 ## Consequences worth knowing
 

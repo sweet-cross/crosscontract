@@ -74,9 +74,9 @@ sub-level split can always be completed rather than abandoned.
   `ContractResource.validate_dataframe`, and `add_data` does not set it, so an existing
   uploader opts in when ready. `CrossSubmitter.validate_submission` defaults it `True`,
   beside `check_existing_foreign_key`, also `True` there: a submission is the strictest
-  gate in the system, and `submit()` still raises `NotImplementedError`, so there is no
-  installed base to break. This asymmetry is the grace period, and it is why no warn mode
-  was built. Do not align the two defaults without deciding this again.
+  gate in the system, and submission is new, so there is no installed base to break.
+  This asymmetry is the grace period, and it is why no warn mode was built. Do not align
+  the two defaults without deciding this again.
 - **The check is in-frame only.** It compares the rows under validation against each other
   and reads nothing the contract already stores. A violation split across two uploads —
   the aggregate stored, the detail arriving now — is not caught. Closing that costs a wide

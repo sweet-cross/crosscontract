@@ -42,8 +42,9 @@ the wire: it carries two keys — `project_name` and `extraction` — that `Cros
 A **Target** carries a contract *name*, validated against `CONTRACT_NAME_PATTERN`, and
 nothing more. Extraction is a pure function from bundle to tabular data; validating each
 result against its target contract is a separate, downstream step. Nothing in the
-package looks a target contract up, and no spec requires a platform connection to load,
-validate, or execute.
+package looks a target contract up on its own: where one is needed, it comes from the
+caller, directly or through a **Contract resolver** the caller supplies, and no spec
+requires a platform connection to load, validate, or execute.
 
 **The accepted cost is redundancy, and it is deliberate.** Column drops and type casts
 are authored in the spec rather than derived from the target schema, so the same facts
@@ -80,10 +81,9 @@ its usual meaning would be a silent correctness bug, not a feature.
   routing vocabulary is *known*, not that a row is *consumed*: a row carrying a valid
   routing value still vanishes when a second filter over another column fails. That
   property is row coverage, it is decidable only against data, and it lives in
-  `SubmissionHandler.unclaimed_rows`, which reports the rows no target claims and does
-  nothing with them — whether an unclaimed row is an error or a warning is the caller's
-  decision, deliberately still open. An authored `enum` is now an ordinary field
-  constraint, useful to an author who does know the closed set.
+  `SubmissionHandler.unclaimed_rows`, which reports the rows no target claims;
+  **Submission validation** treats them as an error (ADR 0011). An authored `enum` is now
+  an ordinary field constraint, useful to an author who does know the closed set.
 - **A target is identified by its `name`, not by its contract.** `name` is spec-local and
   deliberately carries no pattern and no maximum length — what an author calls their own
   target is their decision — where `contract` carries `CONTRACT_NAME_PATTERN` because it
@@ -102,20 +102,10 @@ its usual meaning would be a silent correctness bug, not a feature.
   needs its own contract type but not its own schema; see the **Table type** entry in
   [GLOSSARY.md](../GLOSSARY.md) for why no empty schema class was minted.
 - **`SubmissionContract` inherits `CrossContract`** rather than composing `BaseContract`
-  and `CrossMetaData` as a sibling — for `validate_references`'s star-schema default,
-  which is correct here since a bundle's foreign keys all point at dimensions, and so the
-  contract stays usable wherever a `CrossContract` is accepted.
-
-  > **Amended 2026-09-07.** The first half of that reasoning is withdrawn. A submission
-  > contract's schema now declares **neither `primaryKey` nor `foreignKeys`** (below), so
-  > `validate_references` has nothing to validate on one and the star-schema default is
-  > no longer what the inheritance buys. The decision itself stands on its second half
-  > alone: the contract stays usable wherever a `CrossContract` is accepted.
-  >
-  > The sentence in *Why* above that cited "a composite primary key, foreign keys into
-  > dimensions" as evidence that the bundle has a schema of its own is corrected for the
-  > same reason. Only the illustration was wrong — the bundle still has a schema, and it
-  > and the extraction instructions are still two halves of one authored thing.
+  and `CrossMetaData` as a sibling, so the contract stays usable wherever a
+  `CrossContract` is accepted. Its `validate_references` checks what a submission contract
+  does reference: that every target contract resolves and declares the `replace_key`
+  columns.
 
 - **A submission bundle's schema makes no structural claims.** `primaryKey` and
   `foreignKeys` are rejected at construction. A bundle is not stored as a table — it is
@@ -148,57 +138,43 @@ its usual meaning would be a silent correctness bug, not a feature.
   > The cycle came only from where `CONTRACT_NAME_PATTERN` lived; with it in `constants.py`,
   > the specs moved to `contracts/submission/`.
 - **Execution lives in `submission/` as `SubmissionHandler`.** It holds a submission
-  contract and a bundle, and answers **one target at a time**: select the rows a target
-  claims, apply its transformation profile and then the target's own transformations.
-  There is deliberately no method that runs every target, so whether a run aborts on the
-  first failure or collects them all stays the caller's decision — with no aggregate
-  return type, that choice can change without anything to retrofit. `unclaimed_rows`
-  lives here too rather than on the contract: the spec models' contact with pandas is
-  otherwise adapter-mediated and backend-parameterized, and unclaimed rows are a property
-  of a bundle *paired with* instructions, not of either alone.
+  contract and a bundle, and validates one target — select the rows it claims, apply its
+  transformation profile and then its own transformations — or every target at once.
+  Across targets **every failure is collected**, with no `fail_fast` escape — the posture
+  `lazy=True` already takes within one dataset — and raised together as a
+  `TargetValidationError` holding one `SchemaValidationError` per target. On success the
+  return is the validated, coerced frames keyed by **target name**, not by contract:
+  contract-uniqueness is a relaxable guard (above), while a target's name is its
+  identity, so a contract-keyed result would silently collapse two entries if that guard
+  were ever relaxed. `unclaimed_rows` lives here too rather than on the contract: the spec
+  models' contact with pandas is otherwise adapter-mediated and backend-parameterized, and
+  unclaimed rows are a property of a bundle *paired with* instructions, not of either
+  alone.
 
-  > **Amended 2026-08-31.** The "no method runs every target" consequence is withdrawn.
-  > The handler gains `validate_target` (one target) and `validate_targets` (every target,
-  > or a named subset). The reasoning above held while nothing consumed a loop; batch
-  > submission through the server is that consumer, and leaving the loop to callers would
-  > put the same three lines in `cross_back`, in `admin_tools`, and in every notebook.
-  >
-  > The decision the absent method was protecting is therefore made rather than deferred:
-  > **across targets every failure is collected**, with no `fail_fast` escape — the posture
-  > `lazy=True` already takes within one dataset — and raised together as a
-  > `TargetValidationError` holding one `SchemaValidationError` per target. On success the
-  > return is the validated, coerced frames keyed by **target name**, not by contract:
-  > contract-uniqueness is a relaxable guard (above), while a target's name is its
-  > identity, so a contract-keyed result would silently collapse two entries if that guard
-  > were ever relaxed.
-  >
-  > **The second decision stands untouched.** The handler still resolves nothing. The
-  > primitive takes the target's contract directly; the loop takes a `ContractResolver` the
-  > caller supplies — the escape hatch this ADR already named — and neither ever constructs
-  > one. A contract handed in wins over one the resolver would return, so a provider can
-  > validate against a contract not yet on the platform. Both a mismatched contract and an
-  > unresolvable one raise immediately instead of joining the collected failures: they mean
-  > the run is wired wrong, not that the rows are bad.
-  >
-  > Three things deliberately stayed out. Validating the **bundle** remains the caller's
-  > ordinary `validate_data` call, so "does a failed bundle stop the run" needs no flag —
-  > the caller simply does not go on, and the handler stays agnostic about whether the frame
-  > it holds was coerced. **Unclaimed rows** are a bundle-level property, not a target's,
-  > and remain a report nobody acts on. A target claiming **no rows** validates like any
-  > other and returns an empty frame — the ingress inverse of `release/`'s warn-and-skip,
-  > because an empty resource corrupts a published package while an empty target is a
-  > submission that legitimately carried nothing this round.
+  The handler resolves nothing on its own. Validating one target takes the target's
+  contract directly; validating every target takes a `ContractResolver` the caller
+  supplies, and neither ever constructs one. A contract handed in wins over one the
+  resolver would return, so a provider can validate against a contract not yet on the
+  platform. Both a mismatched contract and an unresolvable one raise immediately instead
+  of joining the collected failures: they mean the run is wired wrong, not that the rows
+  are bad.
+
+  A full **Submission validation** on the handler validates the bundle first and treats
+  **Unclaimed rows** as an error before it validates the targets (ADR 0011). A target
+  claiming **no rows** validates like any other and returns an empty frame — the ingress
+  inverse of `release/`'s warn-and-skip, because an empty resource corrupts a published
+  package while an empty target is a submission that legitimately carried nothing this
+  round.
 - **The handler is pandas, and that is settled rather than provisional.** Not because
   bundles are small — they are, around 15 MB — but because `BaseTransformation.apply` is
   typed `pd.DataFrame -> pd.DataFrame`, every transformation is a pandas function, and
   `ContractService._add_data` serializes a `pd.DataFrame` on the way out. Another engine
   would mean reimplementing all six transformations in SQL, forking the layer this format
   is built to keep extensible, or round-tripping back to pandas per target for nothing.
-- **The handler resolves nothing either.** It holds to the second decision above: target
-  contracts are named, never looked up, so a handler loads and runs with no platform
-  connection. Should a validation step join it, the contract must arrive from the
-  caller — passed in directly, or through the `ContractResolver` protocol `BaseContract`
-  already defines for `validate_references` — rather than being resolved inside
+- **The handler resolves nothing on its own either.** It holds to the second decision
+  above: target contracts are named, so a handler loads and runs with no platform
+  connection. Its validation takes each contract from the caller — passed in directly, or
+  through a `ContractResolver` the caller supplies — rather than resolving it inside
   `submission/`. Adding a lookup here would quietly undo the property that the whole
   format is built around.
 - **Filters are mapping-only in the model.** Two authoring forms reach it: an explicit
