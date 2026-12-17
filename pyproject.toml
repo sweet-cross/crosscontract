@@ -69,10 +69,11 @@ build_command = """
     git add uv.lock
 """
 
-# PSR v8+ uses release groups. Override the default "main" group (which would
-# otherwise match the `(main|master)` regex) so the release branch is `dev`.
+# Versions are cut on `main` only, one per release PR from `dev`; `dev` is
+# not versioned. The commit message carries [skip release], which
+# release_main_branch.yml checks so the version commit does not start a release.
 [tool.semantic_release.branches.main]
-match = "dev"
+match = "main"
 prerelease = false
 
 # Render the changelog from custom Jinja templates so that the squash-commit

@@ -1,6 +1,7 @@
-# Orchestrator workflow for PRs into main. PRs to main are dev → main
-# fast-forward promotions; PSR has already analyzed the squashed commits on
-# dev, so no title lint is needed here. Tests run as a final gate.
+# Orchestrator workflow for PRs into main. PRs to main are release PRs from
+# dev, merged with a merge commit. python-semantic-release versions main from
+# the squashed commits on dev that the merge brings in, not from the release
+# PR's title, so no title lint is needed here. Tests run as a final gate.
 #
 # GitHub branch protection cannot restrict a PR's source branch, so the
 # enforce_source_branch job below fails the check if the PR head is not `dev`.
