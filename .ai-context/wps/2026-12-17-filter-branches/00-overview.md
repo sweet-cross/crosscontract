@@ -1,6 +1,6 @@
 # Filter by branch
 
-**Source:** [#175](https://github.com/jabrell/crosscontract/issues/175)
+**Source:** [#175](https://github.com/sweet-cross/crosscontract/issues/175)
 
 ## Goal
 
