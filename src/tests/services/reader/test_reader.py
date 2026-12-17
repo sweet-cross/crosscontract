@@ -1,4 +1,5 @@
 # test_reader.py
+import warnings
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -360,11 +361,10 @@ class TestContractOverview:
         assert set(result["name"].values) == expected
 
 
-class TestAddVariable:
-    def test_add_data_variable(self, reader: CrossReader, mock_client):
-        reader.add_variable("simple_data")
-        assert "simple_data" in reader._variables
-        assert isinstance(reader._variables["simple_data"], CrossDataVariable)
+class TestLoadVariable:
+    def test_load_data_variable(self, reader: CrossReader, mock_client) -> None:
+        var = reader.get_variable("simple_data")
+        assert isinstance(var, CrossDataVariable)
         mock_client.contracts.get.assert_called_with("simple_data")
 
     @pytest.mark.parametrize(
@@ -372,11 +372,10 @@ class TestAddVariable:
         [("dim_region", CrossDimension), ("dim_currency", CrossFlexibleDimension)],
         ids=["dimension", "flexible"],
     )
-    def test_add_dimension_wraps_by_contract_type(
+    def test_load_dimension_wraps_by_contract_type(
         self, reader: CrossReader, name, wrapper_cls
-    ):
-        reader.add_variable(name)
-        assert isinstance(reader._variables[name], wrapper_cls)
+    ) -> None:
+        assert isinstance(reader.get_variable(name), wrapper_cls)
 
     @pytest.mark.parametrize(
         ("name", "dim_name", "fk_column", "wrapper_cls"),
@@ -386,85 +385,101 @@ class TestAddVariable:
         ],
         ids=["dimension", "flexible"],
     )
-    def test_add_data_variable_resolves_fk_dimensions(
+    def test_load_data_variable_resolves_fk_dimensions(
         self, reader: CrossReader, name, dim_name, fk_column, wrapper_cls
-    ):
+    ) -> None:
         """Loading a data variable loads its FK dimension and attaches it."""
-        reader.add_variable(name)
+        var = reader.get_variable(name)
         assert isinstance(reader._variables[dim_name], wrapper_cls)
-        assert (
-            reader._variables[name].dimensions[fk_column] is reader._variables[dim_name]
-        )
+        assert var.dimensions[fk_column] is reader._variables[dim_name]
 
-    def test_duplicate_raises(self, reader: CrossReader):
-        reader.add_variable("simple_data")
-        with pytest.raises(ValueError, match="already exists"):
-            reader.add_variable("simple_data")
-
-    def test_overwrite_data_variable(self, reader: CrossReader):
-        reader.add_variable("simple_data")
-        reader.add_variable("simple_data", overwrite=True)
-        assert isinstance(reader._variables["simple_data"], CrossDataVariable)
-
-    def test_overwrite_dimension_rejected(self, reader: CrossReader):
-        reader.add_variable("dim_region")
-        with pytest.raises(ValueError, match="Dimension.*cannot be overwritten"):
-            reader.add_variable("dim_region", overwrite=True)
-
-    def test_fk_dimension_not_fetched_twice(self, reader: CrossReader, mock_client):
-        """If the dimension is already loaded, add_variable should reuse it."""
-        reader.add_variable("dim_region")
+    def test_loaded_variable_returned_without_fetching_again(
+        self, reader: CrossReader, mock_client
+    ) -> None:
+        """A second `get_variable` returns the loaded variable without a fetch."""
+        first = reader.get_variable("simple_data")
         mock_client.contracts.get.reset_mock()
-        reader.add_variable("my_data")
-        # dim_region should NOT be fetched again
+        assert reader.get_variable("simple_data") is first
+        mock_client.contracts.get.assert_not_called()
+
+    def test_fk_dimension_not_fetched_twice(
+        self, reader: CrossReader, mock_client
+    ) -> None:
+        """A dimension already loaded is reused by a data variable referencing it."""
+        reader.get_variable("dim_region")
+        mock_client.contracts.get.reset_mock()
+        reader.get_variable("my_data")
         calls = [c.args[0] for c in mock_client.contracts.get.call_args_list]
         assert "dim_region" not in calls
 
-    def test_composite_fk_dimension_loaded_but_not_attached(self, reader: CrossReader):
-        """Composite-FK dimension targets are still loaded into the reader
-        so users can access them directly, but they're not auto-attached to
-        the data variable's `.dimensions` dict."""
-        reader.add_variable("uses_scenario")
+    def test_composite_fk_dimension_loaded_but_not_attached(
+        self, reader: CrossReader
+    ) -> None:
+        """A composite-FK dimension is loaded into the reader but not attached."""
+        var = reader.get_variable("uses_scenario")
 
-        # dimension was loaded into the reader and is reachable directly
-        assert "dim_scenario" in reader._variables
         assert isinstance(reader._variables["dim_scenario"], CrossFlexibleDimension)
-        # ...but not auto-attached to the data variable
-        assert reader._variables["uses_scenario"].dimensions == {}
-
-    def test_self_referencing_fk_skipped(self, reader: CrossReader):
-        """A contract with a self-referencing FK (resource=None) should not
-        trigger recursive loading."""
-        reader.add_variable("hierarchical")
-        var = reader._variables["hierarchical"]
         assert var.dimensions == {}
 
-    def test_non_dimension_fk_target_not_added_as_dimension(self, reader: CrossReader):
-        """FK targets that are not CrossDimension instances are loaded but not
-        added as dimensions on the referencing variable."""
-        reader.add_variable("var_a")
+    def test_self_referencing_fk_skipped(self, reader: CrossReader) -> None:
+        """A self-referencing FK (resource=None) triggers no recursive loading."""
+        var = reader.get_variable("hierarchical")
+        assert var.dimensions == {}
 
-        # var_b was loaded into the reader
-        assert "var_b" in reader._variables
+    def test_non_dimension_fk_target_not_added_as_dimension(
+        self, reader: CrossReader
+    ) -> None:
+        """An FK target that is not a dimension is loaded but not attached."""
+        var = reader.get_variable("var_a")
+
         assert isinstance(reader._variables["var_b"], CrossDataVariable)
-        # but NOT added as a dimension on var_a
-        assert reader._variables["var_a"].dimensions == {}
+        assert var.dimensions == {}
 
-
-class TestGetVariable:
-    def test_explicit_get(self, reader: CrossReader):
-        reader.add_variable("simple_data")
-        var = reader.get_variable("simple_data")
-        assert isinstance(var, CrossDataVariable)
-
-    def test_lazy_load(self, reader: CrossReader):
-        var = reader.get_variable("simple_data")
-        assert isinstance(var, CrossDataVariable)
-
-    def test_not_found_raises_key_error(self, reader: CrossReader, mock_client):
+    def test_not_found_raises_key_error(self, reader: CrossReader, mock_client) -> None:
         mock_client.contracts.get.side_effect = Exception("Not found")
         with pytest.raises(KeyError, match="Could not load variable"):
             reader.get_variable("nonexistent")
+
+    def test_loading_raises_no_warning(self, reader: CrossReader) -> None:
+        """Loading by method, attribute, item and the FK walk raises no warning."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            reader.get_variable("my_data")
+            _ = reader.prices
+            _ = reader["simple_data"]
+
+
+class TestRefreshVariable:
+    def test_refresh_reloads_data_variable(
+        self, reader: CrossReader, mock_client
+    ) -> None:
+        """`refresh=True` fetches the contract again and returns a new variable."""
+        first = reader.get_variable("simple_data")
+        mock_client.contracts.get.reset_mock()
+
+        refreshed = reader.get_variable("simple_data", refresh=True)
+
+        assert refreshed is not first
+        assert reader.get_variable("simple_data") is refreshed
+        mock_client.contracts.get.assert_called_once_with("simple_data")
+
+    def test_refresh_loads_variable_not_yet_loaded(self, reader: CrossReader) -> None:
+        var = reader.get_variable("simple_data", refresh=True)
+        assert isinstance(var, CrossDataVariable)
+
+    def test_refresh_dimension_raises_value_error(self, reader: CrossReader) -> None:
+        reader.get_variable("dim_region")
+        with pytest.raises(ValueError, match="Dimension.*cannot be refreshed"):
+            reader.get_variable("dim_region", refresh=True)
+
+
+class TestAddVariableDeprecated:
+    def test_add_variable_warns_and_loads(self, reader: CrossReader) -> None:
+        """`add_variable` emits one `FutureWarning` naming `get_variable`."""
+        with pytest.warns(FutureWarning, match="get_variable") as record:
+            var = reader.add_variable("simple_data")
+        assert len(record) == 1
+        assert reader.get_variable("simple_data") is var
 
 
 class TestDunderMethods:
@@ -487,9 +502,9 @@ class TestDunderMethods:
         var = reader["simple_data"]
         assert isinstance(var, CrossDataVariable)
 
-    def test_dir_includes_attributes_and_variables(self, reader: CrossReader):
-        reader.add_variable("simple_data")
-        reader.add_variable("dim_region")
+    def test_dir_includes_attributes_and_variables(self, reader: CrossReader) -> None:
+        reader.get_variable("simple_data")
+        reader.get_variable("dim_region")
         entries = dir(reader)
         assert {"add_variable", "get_variable", "simple_data", "dim_region"} <= set(
             entries

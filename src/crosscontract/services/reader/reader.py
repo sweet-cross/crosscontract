@@ -171,6 +171,42 @@ class CrossReader:
         name: str,
         overwrite: bool = False,
     ) -> CrossDataVariable | CrossBaseDimension:
+        """Load a variable, warning that `add_variable` is deprecated.
+
+        Deprecated: use `get_variable(name)` or `reader[name]` to load a variable,
+        and `get_variable(name, refresh=True)` in place of `overwrite=True`. Each
+        call emits a `FutureWarning`, then loads the variable as before.
+
+        Args:
+            name (str): The name of the contract. The variable is accessible in
+                the reader under the same name.
+            overwrite (bool, optional): Whether to replace a data variable
+                already loaded under `name`. Defaults to `False`.
+
+        Returns:
+            CrossDataVariable | CrossBaseDimension: The loaded variable.
+
+        Raises:
+            ValueError: If a variable is already loaded under `name` and it is
+                a dimension or `overwrite` is `False`.
+            CrossClientError: If fetching a contract fails, e.g.
+                `ResourceNotFoundError` if no contract is stored under `name`.
+        """
+        warnings.warn(
+            "CrossReader.add_variable is deprecated and will be removed in a future "
+            "release. Use reader.get_variable(name) or reader[name] to load a "
+            "variable, and reader.get_variable(name, refresh=True) in place of "
+            "overwrite=True.",
+            FutureWarning,
+            stacklevel=2,
+        )
+        return self._add_variable(name, overwrite)
+
+    def _add_variable(
+        self,
+        name: str,
+        overwrite: bool = False,
+    ) -> CrossDataVariable | CrossBaseDimension:
         """Add a variable to the reader by fetching it from the CROSS platform.
 
         A data variable is returned as a `CrossDataVariable`, with the dimensions
@@ -228,7 +264,7 @@ class CrossReader:
             if ref_name is None:
                 continue  # self-reference
             if ref_name not in self._variables:
-                self.add_variable(ref_name)
+                self._add_variable(ref_name)
             target = self._variables[ref_name]
             # Composite-FK dimensions are loaded but not auto-attached:
             # add_dimension keys by single column name. Users can still reach
@@ -237,23 +273,37 @@ class CrossReader:
                 var.add_dimension(target)
         return var
 
-    def get_variable(self, name: str) -> CrossDataVariable | CrossBaseDimension:
+    def get_variable(
+        self, name: str, refresh: bool = False
+    ) -> CrossDataVariable | CrossBaseDimension:
         """Get a variable, loading it from the CROSS platform on first access.
+
+        With `refresh=True`, a data variable already loaded is fetched again: its
+        contract and data are reloaded and a new variable replaces the old one,
+        so a reference to the old variable keeps the old state. The dimensions it
+        references are not reloaded, and a dimension cannot be refreshed.
 
         Args:
             name (str): The name of the contract.
+            refresh (bool, optional): Whether to fetch a data variable again
+                even if it is already loaded. Defaults to `False`.
 
         Returns:
             CrossDataVariable | CrossBaseDimension: The variable.
 
         Raises:
+            ValueError: If `refresh` is `True` and `name` is a loaded dimension.
             KeyError: If the variable cannot be loaded. The error that prevented
                 it, e.g. a `ResourceNotFoundError`, is chained as its cause.
         """
-        if name not in self._variables:
+        if refresh and isinstance(self._variables.get(name), CrossBaseDimension):
+            raise ValueError(
+                f"Variable '{name}' is a Dimension and cannot be refreshed."
+            )
+        if refresh or name not in self._variables:
             try:
                 # Auto-load the variable
-                self.add_variable(name)
+                self._add_variable(name, overwrite=refresh)
             except Exception as e:
                 # Chain the exception using 'from e' so the user can see
                 # IF it was a network/auth error from the client!
