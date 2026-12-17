@@ -5,7 +5,7 @@
 The package consists of these main components:
 
 *   [**CrossContract**](contracts/index.md): The core library for defining high-integrity, validation-ready data contracts and schemas using Pydantic and Frictionless standards.
-*   [**CrossReader**](registry/index.md): A data reader to conveniently interact with the
+*   [**CrossReader**](reader/index.md): A data reader to conveniently interact with the
 data stored in the CrossPlatform.
 *   [**CrossSubmitter**](submitter/index.md): The data provider's entry point to
 validate data bundles, submit them to the CrossPlatform and follow their processing.

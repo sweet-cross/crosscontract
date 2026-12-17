@@ -5,7 +5,7 @@ on the platform; you can register here: [Register User](https://sweet-cross.ch/r
 
 | You want to … | Use |
 | --- | --- |
-| read variables, aggregate and label them | [**CrossReader**](../registry/index.md) |
+| read variables, aggregate and label them | [**CrossReader**](../reader/index.md) |
 | validate a data bundle and submit it, then follow its processing | [**CrossSubmitter**](../submitter/index.md) |
 | publish a snapshot of platform data as a Frictionless Data Package | [**create_data_package**](../release/index.md) |
 | manage contracts and submission contracts, or reach any endpoint directly | [**CrossClient**](../client/index.md) |
