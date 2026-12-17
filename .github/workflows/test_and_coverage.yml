@@ -1,5 +1,7 @@
-# Reusable workflow that runs the test suite and generates coverage reports
-# for Python 3.12 and 3.13. It includes pre-commit checks.
+# Reusable workflow that runs the pre-commit hooks, the mypy type check, and
+# the test suite on Python 3.11-3.15 and against the lowest direct
+# dependencies. Coverage is reported for every version and checked against
+# fail_under (pyproject.toml) on Python 3.13 only.
 name: Test and Coverage
 
 on:
@@ -28,6 +30,22 @@ jobs:
 
       - name: Run pre-commit
         run: uv run pre-commit run --all-files
+
+  type-check:
+    name: Type check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: Run mypy
+        run: uv run mypy src/crosscontract
 
   test:
     name: Test (Python ${{ matrix.python-version }})
@@ -78,8 +96,12 @@ jobs:
 
           echo "## Coverage Summary (Python ${{ matrix.python-version }})" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
-          uv run --no-sync coverage report >> $GITHUB_STEP_SUMMARY
+          uv run --no-sync coverage report --fail-under=0 >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
+
+      - name: Check coverage threshold
+        if: matrix.python-version == '3.13'
+        run: uv run --no-sync coverage report --format=total
 
   test-lowest:
     name: Test (lowest direct dependencies)

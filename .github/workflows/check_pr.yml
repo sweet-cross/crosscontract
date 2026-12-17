@@ -1,6 +1,6 @@
 # Run PR title lint and tests on each PR targeting the dev branch.
-# Squash-merge titles on dev are analyzed by python-semantic-release, so the
-# title must be a valid conventional commit.
+# Squash-merge titles on dev are analyzed by python-semantic-release when the
+# next release reaches main, so the title must be a valid conventional commit.
 name: Check PR
 
 on:
