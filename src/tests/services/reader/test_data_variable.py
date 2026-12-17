@@ -1,6 +1,5 @@
 # test_data_variable.py
 
-
 import pandas as pd
 import pytest
 
