@@ -98,8 +98,7 @@ The root `crosscontract/__init__.py` exposes only `CrossClient`, `CrossReader`,
 `CrossRegistry`, `CrossSubmitter`, `CrossContract` and `SubmissionContract`; everything
 else is imported from its subpackage, and each `services/` subpackage exports only its
 own names (ADR 0013). `_standards/` and `_helpers/` are not re-exported. `CrossRegistry`
-is the former name of `CrossReader`, kept as a plain subclass; code inside the package
-uses `CrossReader` only.
+is the former name of `CrossReader`; code inside the package uses `CrossReader` only.
 
 ### Import graph
 

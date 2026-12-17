@@ -5,10 +5,11 @@ Date: 2026-10-19
 The packages that present the CROSS platform to a user live in one package,
 `crosscontract/services/`, with one subpackage per job: `reader/` (`CrossReader` and its
 variables), `submitter/` (`CrossSubmitter`) and `package_creator/` (`create_data_package`).
-The read layer is the **Reader**, `CrossReader` in code; `CrossRegistry` remains as a plain
-subclass with no behaviour of its own. The top level reads `contracts/`,
-`transformations/`, `exceptions/`, `handlers/`, `crossclient/` and `services/`, with
-`services/` at the top of the import graph AGENTS.md gives.
+The read layer is the **Reader**, `CrossReader` in code; `CrossRegistry` remains as a
+deprecated subclass whose constructor only emits a `FutureWarning` naming `CrossReader`.
+The top level reads `contracts/`, `transformations/`, `exceptions/`, `handlers/`,
+`crossclient/` and `services/`, with `services/` at the top of the import graph AGENTS.md
+gives.
 
 ## Why
 
@@ -32,7 +33,9 @@ and `crossclient/services/submission/`. `package_creator` leaves room for
 **`CrossReader`, with `CrossRegistry` as its subclass.** "Reader" says what the class
 does: it returns data frames. The new name holds the implementation, so removing the old
 one later only deletes the subclass, and an old object still satisfies a `CrossReader`
-hint. `CrossViewer`, after the backend's Viewer role, was rejected: "viewer" suggests
+hint. It warns with `FutureWarning` rather than `DeprecationWarning`, which Python
+hides outside `__main__`, so users who build it inside their own modules still see the
+warning. `CrossViewer`, after the backend's Viewer role, was rejected: "viewer" suggests
 visualization, and the classes name jobs, not permissions.
 
 ## Consequences
