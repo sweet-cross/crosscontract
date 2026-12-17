@@ -269,25 +269,7 @@ class CrossDataVariable(CrossBaseVariable):
             TypeError: If the dimension attached to `col` has no hierarchy.
             CrossClientError: If fetching the dimension's data fails.
         """
-        dim = self.dimensions.get(col)
-
-        if dim is None:  # pragma: no cover
-            # defensive: already checked in _get_aggregation_mapping
-            raise KeyError(
-                f"Aggregation specified for column '{col}', but it is not a "
-                "registered dimension foreign key. Available dimensions: "
-                f"{list(self.dimensions.keys())}"
-            )
-        if not isinstance(dim, CrossDimension):
-            raise TypeError(
-                f"Level-based aggregation is only supported on hierarchical "
-                f"dimensions; column '{col}' references a "
-                f"{type(dim).__name__}."
-            )
-        dim_map = dim.ancestor_maps.get(level)
-        if dim_map is None:
-            return {}  # level beyond max depth, no aggregation
-        return dim_map
+        return self._get_hierarchical_dimension(col).ancestor_maps.get(level, {})
 
     def _get_ids_mapping(self, col: str, target_ids: list[Any]) -> dict[Any, Any]:
         """Map every member of a column's dimension to its nearest target member.
@@ -307,21 +289,7 @@ class CrossDataVariable(CrossBaseVariable):
             TypeError: If the dimension attached to `col` has no hierarchy.
             CrossClientError: If fetching the dimension's data fails.
         """
-        if col not in self.dimensions:  # pragma: no cover
-            # defensive: already checked in _get_aggregation_mapping
-            raise KeyError(
-                f"Aggregation specified for column '{col}', but it is not a "
-                "registered dimension foreign key. Available dimensions: "
-                f"{list(self.dimensions.keys())}"
-            )
-        dim = self.dimensions[col]
-        if not isinstance(dim, CrossDimension):
-            raise TypeError(
-                f"ID-based aggregation is only supported on hierarchical "
-                f"dimensions; column '{col}' references a "
-                f"{type(dim).__name__}."
-            )
-        return dim.get_ancestor_map_by_ids(target_ids)
+        return self._get_hierarchical_dimension(col).get_ancestor_map_by_ids(target_ids)
 
     def _get_aggregation_mapping(
         self,

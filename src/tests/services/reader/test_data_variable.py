@@ -425,11 +425,11 @@ def variable_with_flex_dim(make_contract_resource) -> CrossDataVariable:
 
 class TestAggregationOnFlexibleDimension:
     def test_level_aggregation_raises(self, variable_with_flex_dim: CrossDataVariable):
-        with pytest.raises(TypeError, match="Level-based aggregation"):
+        with pytest.raises(TypeError, match="currency"):
             variable_with_flex_dim._get_aggregation_mapping({"currency": 0})
 
     def test_ids_aggregation_raises(self, variable_with_flex_dim: CrossDataVariable):
-        with pytest.raises(TypeError, match="ID-based aggregation"):
+        with pytest.raises(TypeError, match="currency"):
             variable_with_flex_dim._get_aggregation_mapping({"currency": ["EUR"]})
 
 
