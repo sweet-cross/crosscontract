@@ -5,7 +5,7 @@ self-contained, portable **[Frictionless Data Package](https://specs.frictionles
 a single `.zip` that bundles the data files together with a machine-readable
 descriptor (`datapackage.json` and `datapackage.yaml`).
 
-Where the [`CrossReader`](../registry/index.md) is about *working with* data
+Where the [`CrossReader`](../reader/index.md) is about *working with* data
 interactively, the release layer is about *publishing* a frozen, citable
 snapshot of it: the right resources, fetched and shaped exactly once, packaged
 with the metadata a downstream consumer needs to understand and cite the data

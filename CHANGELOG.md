@@ -1,5 +1,51 @@
 # CHANGELOG
 
+## v0.46.0 (2026-12-17)
+
+### Features
+
+
+- **deprecate CrossRegistry in favour of CrossReader** ([`bc89815`](https://github.com/sweet-cross/crosscontract/commit/bc89815d18c0b3fa75aafa0eda52cf6f12cd9387))
+
+  ## Summary `CrossRegistry` is the former name of `CrossReader`. Until now it was a plain subclass that still worked without any warning. Building it now raises a `FutureWarning` that names `CrossReader`, so users switch before the old name is removed. The tests, docs pages and the reader tutorial now use the reader name throughout. Closes #132.
+
+  ## Changes
+  - **Deprecation:** `CrossRegistry.__init__` (`services/reader/reader.py`) takes the same arguments as `CrossReader`. It emits a `FutureWarning` with `stacklevel=2`, then calls `super().__init__`.
+  - It is a `FutureWarning` rather than a `DeprecationWarning` because Python hides `DeprecationWarning` unless it is raised in `__main__`. A user who builds `CrossRegistry` inside their own module would never see it.
+  - The warning is raised before the credentials check, so a call that then fails with `ValueError` still shows it.
+  - `CrossRegistry` is still exported from the root and is still a `CrossReader`.
+  - Its class docstring, which the API reference page shows, now says it is deprecated and warns.
+  - **Tests:** `test_registry.py` is renamed to `test_reader.py` and builds `CrossReader` only.
+  - `test_registry_warns_and_is_a_reader` is the only place that still builds `CrossRegistry`. It checks for exactly one `FutureWarning` naming `CrossReader`, and that the object is still a `CrossReader`.
+  - The file went from 36 to 30 test cases. Cut were duplicate and pass-through tests: the check that `get_contract_overview()` without a filter equals the `contract_overview` property, already-loaded access through `__getitem__` and `__getattr__`, `hasattr`, and one of two missing-credentials tests.
+  - Parametrized: dimension wrapping by contract type, overview filtering by one type or several, and FK dimension resolution for a rigid and a flexible dimension. The flexible case replaces `test_flexible_dimension_fk_resolved` and now also checks that the attached dimension is the one loaded into the reader. The two `dir` tests are merged into one.
+  - Shared setup: `mock_client` builds its resources with the `make_contract_resource` fixture from `conftest.py`. The contracts for the composite-FK, self-referencing-FK and non-dimension-FK tests are now in `_contract_catalog`, so those tests use the `reader` fixture instead of their own lookup functions. The overview tests moved to a new `TestContractOverview` class.
+  - **Docs:** the reader docs no longer say "registry" anywhere.
+  - Renamed `docs/registry/index.md` → `docs/reader/index.md`, `docs/reference/registry.md` → `docs/reference/reader.md` and `notebooks/registry_tutorial.ipynb` → `notebooks/reader_tutorial.ipynb`.
+  - Updated the links in `mkdocs.yml`, `docs/index.md`, `docs/platform/index.md`, `docs/release/index.md` and `docs/reader/index.md`.
+  - The reader overview page now says the old name is deprecated and warns.
+  - The reader tutorial was re-run against the platform, so its saved outputs show current data.
+  - **Context docs:** ADR 0013 now describes `CrossRegistry` as a deprecated subclass whose constructor warns and then delegates to `CrossReader`, and records why `FutureWarning` was chosen. `AGENTS.md` no longer calls it "a plain subclass" and leaves that detail to the ADR.
+
+  ## Testing
+  - `uv run pytest src/tests/services/reader/test_reader.py -W error::FutureWarning`: 30 passed. With FutureWarnings turned into errors, any warning not captured by a test would fail the run, so the deprecation test is the only place `CrossRegistry` is built.
+  - `ruff check` and `ruff format` pass on the changed Python files.
+  - `notebooks/reader_tutorial.ipynb` was executed in place with `jupyter nbconvert --execute`, with no errors and no stderr output.
+  - `uv run mkdocs build --strict` passes, so the renamed pages and all updated links resolve.
+  - The full test suite was not run.
+
+  ## Notes for reviewer
+  - **Public docs URLs change:** `/registry/` and `/reference/registry/` become `/reader/` and `/reference/reader/`, and the tutorial page is renamed too. Old links will break. Redirects would need `mkdocs-redirects`, a new dependency, so they weren't added.
+  - **The notebook diff is large** (+345/−1448). That's the re-run outputs reflecting current platform data. The code cells didn't change.
+  - `client_tutorial.ipynb` and `contract_tutorial.ipynb` were not re-run. Both are unchanged, and the client tutorial creates and deletes a contract on the platform.
+  - `FakeRegistry` in `src/tests/services/package_creator/test_resolve_resource.py` keeps its old name.
+  - **The commit history is untidy:** `2b9b29b` contains only the renames, despite its message, and the content changes are in `ea8c231`. The squash merge takes this PR's title, so this doesn't reach `dev`.
+  - One gap remains in the reader tests: no test checks that `get_variable` chains the load error as the `KeyError`'s `__cause__`.
+
+  <!-- described-head: 4641f6d5079354e942e0bf843d511ba06455e9f9 -->
+
+
+
 ## v0.45.1 (2026-12-16)
 
 ### Bug fixes
