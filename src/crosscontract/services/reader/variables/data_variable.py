@@ -253,44 +253,6 @@ class CrossDataVariable(CrossBaseVariable):
             )
         return dim
 
-    def _get_level_mapping(self, col: str, level: int) -> dict[Any, Any]:
-        """Map every member of a column's dimension to its ancestor at a level.
-
-        Args:
-            col (str): The column referencing the dimension.
-            level (int): The level to roll up to.
-
-        Returns:
-            dict[Any, Any]: The mapping from each member's ID to its ancestor's
-                ID; empty for a level at or beyond the deepest one.
-
-        Raises:
-            KeyError: If no dimension is attached to `col`.
-            TypeError: If the dimension attached to `col` has no hierarchy.
-            CrossClientError: If fetching the dimension's data fails.
-        """
-        return self._get_hierarchical_dimension(col).ancestor_maps.get(level, {})
-
-    def _get_ids_mapping(self, col: str, target_ids: list[Any]) -> dict[Any, Any]:
-        """Map every member of a column's dimension to its nearest target member.
-
-        Args:
-            col (str): The column referencing the dimension.
-            target_ids (list[Any]): The IDs of the target members. A target maps
-                to itself; a member with no ancestor among the targets is left
-                out of the mapping.
-
-        Returns:
-            dict[Any, Any]: The mapping from each member's ID to the ID of its
-                nearest target.
-
-        Raises:
-            KeyError: If no dimension is attached to `col`.
-            TypeError: If the dimension attached to `col` has no hierarchy.
-            CrossClientError: If fetching the dimension's data fails.
-        """
-        return self._get_hierarchical_dimension(col).get_ancestor_map_by_ids(target_ids)
-
     def _get_aggregation_mapping(
         self,
         aggregation_spec: dict[str, int | list[Any] | dict[Any, Any]],
@@ -324,41 +286,32 @@ class CrossDataVariable(CrossBaseVariable):
                     "registered dimension foreign key. Available dimensions: "
                     f"{list(self.dimensions.keys())}"
                 )
-            # aggregation to single hierarchical level
+            # roll every member up to its ancestor at that level; a level at
+            # or beyond the deepest one has no map and aggregates nothing
             if isinstance(spec, int):
-                dim_map = self._get_level_mapping(col, spec)
+                dim = self._get_hierarchical_dimension(col)
+                dim_map = dim.ancestor_maps.get(spec, {})
 
-            # aggregation to specified set of IDs
+            # map every member to its nearest ancestor among the given IDs
             elif isinstance(spec, list):
-                dim_map = self._get_ids_mapping(col, spec)
+                dim = self._get_hierarchical_dimension(col)
+                dim_map = dim.get_ancestor_map_by_ids(spec)
 
-            # aggregation to level with exceptions for sub-categories
+            # roll up to a level, except below the kept IDs
             elif isinstance(spec, dict) and spec.keys() & spec_keys:
-                if "keep" in spec and "level" not in spec:
+                if "level" not in spec:
                     raise ValueError(
                         f"Aggregation spec for '{col}' has 'keep' without "
                         "'level'. 'keep' is only valid together with 'level'. "
                         "If you want to specify IDs to aggregate to without using "
                         " levels, use a list of IDs as the specification instead."
                     )
-                elif "level" in spec and "keep" not in spec:
-                    # treat as regular level-based aggregation if no exceptions
-                    dim_map = self._get_level_mapping(col, spec["level"])
-                else:
-                    # aggregation to level with exceptions for sub-categories
-                    # combine the level-based mapping with the exceptions specified in
-                    # "keep" and use the id based mapping logic to map to the nearest
-                    # ancestor in the combined set of target IDs
-                    # 1. get the level-based mapping by id
-                    level_map = self._get_level_mapping(col, spec["level"])
-                    # 2. combine the level-based targets with the "keep" exceptions
-                    #    to get the full list of target IDs for id-based aggregation
-                    target_ids = list(
-                        set(level_map.values()) | set(spec.get("keep", []))
-                    )
-                    # 3. call the mapping logic for id-based aggregation with
-                    #    the combined target set
-                    dim_map = self._get_ids_mapping(col, target_ids)
+                dim = self._get_hierarchical_dimension(col)
+                level_map = dim.ancestor_maps.get(spec["level"], {})
+                # the level's members and the kept IDs are the targets, so
+                # members below a kept ID stop there
+                target_ids = set(level_map.values()) | set(spec.get("keep", []))
+                dim_map = dim.get_ancestor_map_by_ids(list(target_ids))
 
             elif isinstance(spec, dict):
                 dim_map = spec

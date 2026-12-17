@@ -260,7 +260,7 @@ class TestAggregate:
 
 
 class TestGetAggregationMapping:
-    """Tests for _get_aggregation_mapping and _get_level_mapping."""
+    """Tests for _get_aggregation_mapping."""
 
     # --- int (level-based) ---
 
