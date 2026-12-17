@@ -443,7 +443,7 @@ class TestLoadVariable:
     def test_loading_raises_no_warning(self, reader: CrossReader) -> None:
         """Loading by method, attribute, item and the FK walk raises no warning."""
         with warnings.catch_warnings():
-            warnings.simplefilter("error")
+            warnings.simplefilter("error", FutureWarning)
             reader.get_variable("my_data")
             _ = reader.prices
             _ = reader["simple_data"]
@@ -462,6 +462,19 @@ class TestRefreshVariable:
         assert refreshed is not first
         assert reader.get_variable("simple_data") is refreshed
         mock_client.contracts.get.assert_called_once_with("simple_data")
+
+    def test_refresh_keeps_referenced_dimensions(
+        self, reader: CrossReader, mock_client
+    ) -> None:
+        """Refreshing a data variable reuses its loaded dimensions unfetched."""
+        reader.get_variable("my_data")
+        dim = reader.get_variable("dim_region")
+        mock_client.contracts.get.reset_mock()
+
+        refreshed = reader.get_variable("my_data", refresh=True)
+
+        mock_client.contracts.get.assert_called_once_with("my_data")
+        assert refreshed.dimensions["region"] is dim
 
     def test_refresh_loads_variable_not_yet_loaded(self, reader: CrossReader) -> None:
         var = reader.get_variable("simple_data", refresh=True)

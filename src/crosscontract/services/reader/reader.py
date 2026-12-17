@@ -268,7 +268,7 @@ class CrossReader:
         return var
 
     def get_variable(
-        self, name: str, refresh: bool = False
+        self, name: str, *, refresh: bool = False
     ) -> CrossDataVariable | CrossBaseDimension:
         """Get a variable, loading it from the CROSS platform on first access.
 
