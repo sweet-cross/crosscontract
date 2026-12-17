@@ -1,5 +1,90 @@
 # CHANGELOG
 
+## v0.49.0 (2026-12-17)
+
+### Features
+
+
+- **deprecate CrossReader.add_variable in favour of get_variable(refresh=...)** ([`2f6952a`](https://github.com/sweet-cross/crosscontract/commit/2f6952afe77ae1a36323412f0a6f25856014c69b))
+
+  ## Summary `CrossReader` had two public ways to load a variable. `add_variable(name)` raised a `ValueError` on a second load unless `overwrite=True` was given. `get_variable(name)`, behind `reader.x` and `reader[name]`, returns a variable that is already loaded. This PR makes `get_variable` the only public way to load a variable. `add_variable` now emits a `FutureWarning`. `get_variable` gains a keyword-only `refresh=True`, which replaces `overwrite=True` one for one and gives long-running consumers a public way to fetch a contract definition again. Closes #187.
+
+  ## Changes
+  - **Private loader:** `CrossReader._add_variable(name)` is a plain loader. It always fetches the contract and stores the variable under `name`, replacing any variable already there. It reuses dimensions that are already loaded. `get_variable` and the foreign-key walk call it directly, so loading a variable or its dimensions raises no warning.
+  - **Deprecated `add_variable(name, overwrite=False)`:** each call emits one `FutureWarning`. The method then applies its old rules and delegates to the private loader. The rules: a dimension can't be overwritten, and a variable that is already loaded needs `overwrite=True`; both raise `ValueError`. These checks live only in the deprecated method, so they go away when it is removed.
+  - The message names the replacements (`get_variable(name)` or `reader[name]`, and `get_variable(name, refresh=True)` in place of `overwrite=True`) and names no version.
+  - It uses `FutureWarning` rather than `DeprecationWarning`, as the `CrossRegistry` alias does, so the warning shows in notebooks.
+  - **`get_variable(name, *, refresh=False)`:** with `refresh=True`, a loaded data variable is fetched again and the reader returns a new variable object. The dimensions it references are not reloaded; the new variable gets the same dimension objects. On a variable that isn't loaded yet, `refresh=True` simply loads it. `refresh` is keyword-only, so `get_variable("gdp", True)` is rejected.
+  - **Dimensions still can't be refreshed.** `refresh=True` on a loaded dimension raises a `ValueError`. The check happens before the `try`, so the error isn't turned into the misleading "Could not load variable" `KeyError`.
+  - **Docs:** in `docs/reader/index.md`, the `add_variable` paragraph is replaced by one on `get_variable`, `refresh=True` and its limits.
+
+  ## Testing
+  - `src/tests/services/reader/test_reader.py`:
+  - `TestAddVariable` and `TestGetVariable` were merged into `TestLoadVariable`. These tests and the `__dir__` test now call `get_variable`.
+  - The test that a second load raises an error became a test that the loaded variable is returned without a second fetch.
+  - New test: `get_variable`, attribute access, item access and the foreign-key walk raise no `FutureWarning`.
+    - New `TestRefreshVariable` covers four cases:
+      - a data variable is fetched again and a new object is returned;
+  - refreshing a data variable with a foreign key fetches only that variable and keeps the same dimension object;
+      - a variable not yet loaded is simply loaded;
+      - a dimension raises `ValueError`.
+    - New `TestAddVariableDeprecated`:
+      - one `FutureWarning`, and the variable is loaded;
+      - `overwrite=True` replaces a loaded data variable;
+  - a parametrized test for the two `ValueError`s (already loaded without `overwrite`, and a dimension). These are the only calls to `add_variable` in the tests.
+  - At the head commit: `uv run pytest src/tests/services/reader/test_reader.py` gives 31 passed. Ruff check and format are clean on the changed Python files, and the pre-commit hooks passed on every commit.
+  - At `1a78253`, before the last commit, the author ran the full suite, the coverage report and mypy, and all passed. They have not been re-run since `refresh` became keyword-only and the refresh test was added.
+
+  ## Notes for reviewer
+  - **Refresh is shallow:** `refresh=True` replaces the entry in the reader. A reference held to the old variable keeps the old contract and data. The referenced dimensions are not reloaded, because data variables hold them through `add_dimension` and replacing them would leave those references stale. Refreshing dimensions, and caching in general, is a separate question outside this PR.
+  - **Partly wired variable after a failed refresh:** this predates the PR, but `refresh=True` makes it more likely to matter. `_add_variable` stores the new variable before it resolves its foreign keys. If a refreshed contract references a dimension that fails to load, the old variable has already been replaced by one that is only partly wired. This is left for a follow-up.
+  - **The deprecated method behaves as before:** `add_variable` warns first, so a call that then raises `ValueError` still warns.
+  - **Caller outside this repository:** `cross2025_dashboard_draft/main_app.py` still calls `add_variable` and will see the warning.
+
+  <!-- described-head: ce893b9022e6b57f05ca773f715539bc844af9b1 -->
+
+
+### Continuous integration
+
+
+- **version on main and enforce typing and coverage** ([`6b5cff4`](https://github.com/sweet-cross/crosscontract/commit/6b5cff427ae89207fbf253ca1843091f590dddfb))
+
+  ## Summary Closes the CI part of #186 and implements its versioning decision. Until now, python-semantic-release (PSR) cut a version on every push to `dev`, while only `main` published to PyPI, and it published whichever release GitHub called "latest". As a result, GitHub and PyPI disagreed, some versions never reached PyPI, and `main` could publish a tag it did not contain. Versions are now cut on `main` only: one release PR produces exactly one version, tag, GitHub release and PyPI upload. CI also gains a required mypy job and a 98% coverage floor.
+
+  ## Changes
+  - **Versioning on `main`.**
+  - `[tool.semantic_release.branches.main]` now matches `main` instead of `dev`.
+  - `release_main_branch.yml` runs tests, then `versioning.yml`, then publish and docs, but only if PSR released something. Both use the tag PSR just created; the `gh release view` lookup of the "latest" release is gone.
+  - PSR's own version commit carries `[skip release]`, so its push to `main` does not start another run.
+  - A manual run now requires a `version` input and publishes that existing tag, skipping tests and versioning.
+  - **`dev` is unversioned.**
+  - `release_dev_branch.yml` is removed. PRs into `dev` are still tested by `check_pr.yml`.
+  - The version commits stay on `main`, with no merge back into `dev`, so the version in `pyproject.toml` on `dev` is not the released one. Release PRs still merge cleanly as long as `dev` doesn't edit the version lines or the lines right next to them, such as `description` under `version` in `pyproject.toml`.
+  - **Type check.** `test_and_coverage.yml` has a new `Type check` job that runs `uv run mypy src/crosscontract`.
+  - **Coverage floor.**
+    - `fail_under = 98` in `[tool.coverage.report]`.
+  - A new `Check coverage threshold` step enforces it on Python 3.13 only.
+  - The per-version coverage summary runs with `--fail-under=0`, so it reports without failing.
+  - **Comments and docs.**
+  - The stale "fast-forward" comments are corrected in `release_main_branch.yml`, `check_pr_main.yml` and `check_pr.yml`, and the `test_and_coverage.yml` header now lists what the workflow runs.
+  - `CONTRIBUTING.md` and `docs/contributing.md` describe the new flow, including why release PRs into `main` must be merge commits.
+
+  ## Testing
+  - Pre-commit hooks (`check-yaml`, `trailing-whitespace`) passed on both commits.
+  - Nothing else has run. The `Type check` job and the coverage step first run on this PR's CI. The versioning workflow can only be tested by the next release PR into `main`.
+
+  ## Notes for reviewer
+  - **Settings this change depends on.** These are listed in a comment on #186 and must be made by hand in the rulesets.
+  - **Before the next release PR into `main`:** in the "Main branch protection" ruleset, give the GitHub App a bypass, so PSR can push the version commit. Without it, the first release fails and nothing is published.
+  - **Already in place:** "Main branch protection" allows merge commits only. That matters now, because a squashed release PR would leave PSR a single non-conventional `Release: …` commit, so it would make no release and nothing would fail.
+  - **After this PR's CI has run:** add `Test (Python 3.14)`, `Test (Python 3.15)` and `Type check` as required checks on both rulesets.
+  - **Job conditions in `release_main_branch.yml`.** `publish` and `deploy_docs` use `always()`, so a manual run, where tests and versioning are skipped, still reaches them. On a push, they are gated on `needs.versioning.outputs.released == 'true'`.
+  - **First release.** The first release after this change starts from `v0.48.0`, which is reachable from `main`. If it contains only `ci:` commits, no version is created and nothing is published.
+
+  <!-- described-head: 6ca23e63800dc9588aa86351487541632e992bc9 -->
+
+
+
 ## v0.48.0 (2026-12-17)
 
 ### Features
