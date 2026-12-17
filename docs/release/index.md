@@ -20,7 +20,7 @@ You describe *what* to release in a release specification and call
 `create_data_package`. The function then:
 
 1. **Fetches** the data for each resource from the platform through the
-   reader, applying any `filters` and `aggregation` you declared.
+   reader, applying any `filters`, `branches` and `aggregation` you declared.
 2. **Resolves references**: every dimension referenced by a released value
    contract is fetched and added to the package automatically, so the package
    stays self-contained (set `resolve_references=False` to opt out).
@@ -90,6 +90,8 @@ resources:
         format: csv             # "csv" (default) or "parquet"
         filters:
           year: [2023, 2024, 2025]
+        # branches:             # optional, keep whole branches of a hierarchy
+        #   sector: [energy]
         # aggregation: ...      # optional, see the reader tutorial
 ```
 
@@ -98,7 +100,7 @@ A few things worth knowing:
 - **`name` is required on the package** but **optional on a resource** — a
   resource's name defaults to the name of the contract it fetches from.
 - **`data_instructions.fetch`** is the bridge to the platform. Its `contract`,
-  `filters`, `aggregation`, and `format` are the same fetch-and-shape
+  `filters`, `branches`, `aggregation`, and `format` are the same fetch-and-shape
   directives the reader uses, so the data is pushed-down and shrunk *before*
   it crosses the wire.
 - **Dimensions are added automatically.** You only list the value contracts you
