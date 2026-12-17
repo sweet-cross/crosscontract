@@ -13,7 +13,8 @@ reader = CrossReader(username="me@example.org", password="...")
 Like the `CrossSubmitter`, it can also be built from an existing client:
 `CrossReader(client=client)`.
 
-`CrossReader` was previously called `CrossRegistry`. The old name still works.
+`CrossReader` was previously called `CrossRegistry`. The old name still works but is
+deprecated: building a `CrossRegistry` emits a `FutureWarning`. Use `CrossReader` instead.
 
 ## Finding contracts
 
@@ -107,5 +108,5 @@ sector.label_map
 A variable fetches its data once and keeps it. Call `clear_data_cache()` on the
 variable to fetch the data again on the next access.
 
-The [tutorial](../notebooks/registry_tutorial.ipynb) walks through these steps with a
-code example. See the [API reference](../reference/registry.md) for full signatures.
+The [tutorial](../notebooks/reader_tutorial.ipynb) walks through these steps with a
+code example. See the [API reference](../reference/reader.md) for full signatures.
