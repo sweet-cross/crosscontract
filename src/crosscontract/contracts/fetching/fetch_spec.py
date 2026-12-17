@@ -76,8 +76,8 @@ class FetchSpec(BaseModel):
 
         Empty `filters` / `branches` / `aggregation` collapse to `None` — the
         `get_data` bypass sentinel, which also matches its parameter defaults.
-        `exclude_defaults=True` drops an empty `keep` so a bare `LevelKeepSpec`
-        round-trips to `{"level": N}` and hits the plain level-mapping branch.
+        `exclude_defaults=True` drops an empty `keep`, so a bare `LevelKeepSpec`
+        round-trips to `{"level": N}`.
 
         This is the fetch-shaping subset only; presentation arguments
         (`columns`, `use_titles`, `value_col`, `agg_func`) remain the caller's

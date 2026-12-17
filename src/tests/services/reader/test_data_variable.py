@@ -353,11 +353,7 @@ class TestGetAggregationMapping:
     ) -> None:
         """A `keep` that adds no target maps the same as the bare `level`.
 
-        The two forms reach different branches (plain level-mapping vs. the
-        id-based combine path), but must agree. `FetchSpec.get_data_kwargs`
-        relies on this for an empty `keep`: it drops it so a bare
-        `LevelKeepSpec` round-trips to `{"level": N}` and takes the plain
-        branch.
+        The dict form and the bare `int` level must agree.
         """
         with_keep = data_variable_with_dim._get_aggregation_mapping({"region": spec})
         plain = data_variable_with_dim._get_aggregation_mapping({"region": level})
@@ -424,11 +420,17 @@ def variable_with_flex_dim(make_contract_resource) -> CrossDataVariable:
 
 
 class TestAggregationOnFlexibleDimension:
-    def test_level_aggregation_raises(self, variable_with_flex_dim: CrossDataVariable):
+    def test_level_aggregation_raises(
+        self, variable_with_flex_dim: CrossDataVariable
+    ) -> None:
+        """A level aggregation on a flexible dimension raises, naming the column."""
         with pytest.raises(TypeError, match="currency"):
             variable_with_flex_dim._get_aggregation_mapping({"currency": 0})
 
-    def test_ids_aggregation_raises(self, variable_with_flex_dim: CrossDataVariable):
+    def test_ids_aggregation_raises(
+        self, variable_with_flex_dim: CrossDataVariable
+    ) -> None:
+        """An ID aggregation on a flexible dimension raises, naming the column."""
         with pytest.raises(TypeError, match="currency"):
             variable_with_flex_dim._get_aggregation_mapping({"currency": ["EUR"]})
 
