@@ -38,8 +38,14 @@ gdp = reader.gdp
 gdp = reader["gdp"]  # the same variable
 ```
 
-`add_variable(name)` loads a variable explicitly. Loading a variable again raises a
-`ValueError`, unless you pass `overwrite=True`; a dimension cannot be overwritten.
+`get_variable(name)` does the same as a method call. A variable is loaded once and
+then returned as loaded. To fetch a data variable's contract and data again, pass
+`refresh=True`; this returns a new variable, and the dimensions it references are not
+reloaded. A dimension cannot be refreshed; build a new `CrossReader` instead.
+
+```python
+gdp = reader.get_variable("gdp", refresh=True)
+```
 
 What you get back depends on the contract type:
 
