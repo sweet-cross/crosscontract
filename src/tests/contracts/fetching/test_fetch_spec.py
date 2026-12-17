@@ -55,7 +55,7 @@ def test_fetch_spec_rejects_keep_without_level():
 
 
 class TestFetchSpecBranches:
-    def test_branches_pass_through_beside_filters(self):
+    def test_branches_pass_through_beside_filters(self) -> None:
         """Non-empty branches reach get_data_kwargs unchanged, apart from filters."""
         spec = FetchSpec(
             contract="my-contract",

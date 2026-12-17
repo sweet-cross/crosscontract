@@ -364,56 +364,48 @@ class TestGetAggregationMapping:
         assert with_keep["region"] == plain["region"]
 
 
-class TestAggregationOnFlexibleDimension:
-    """Hierarchical aggregation must reject FlexibleDimension FK targets."""
-
-    flex_dim_contract = {
-        "name": "dim_currency",
-        "description": "Flexible (non-hierarchical) dimension",
-        "title": "Currency",
-        "contract_type": "FlexibleDimension",
-        "tableschema": {
-            "primaryKey": ["code"],
-            "fields": [
-                {"name": "code", "type": "string"},
-                {"name": "label", "type": "string"},
-                {"name": "description", "type": "string"},
-            ],
-        },
+# ---------------------------------------------------------------------------
+# A variable whose only dimension is a flexible one
+# ---------------------------------------------------------------------------
+flex_dim_contract = {
+    "name": "dim_currency",
+    "description": "Flexible (non-hierarchical) dimension",
+    "title": "Currency",
+    "contract_type": "FlexibleDimension",
+    "tableschema": {
+        "primaryKey": ["code"],
+        "fields": [
+            {"name": "code", "type": "string"},
+            {"name": "label", "type": "string"},
+            {"name": "description", "type": "string"},
+        ],
+    },
+}
+flex_dim_data = pd.DataFrame(
+    {
+        "code": ["EUR", "USD"],
+        "label": ["Euro", "US Dollar"],
+        "description": ["", ""],
     }
-    flex_dim_data = pd.DataFrame(
-        {
-            "code": ["EUR", "USD"],
-            "label": ["Euro", "US Dollar"],
-            "description": ["", ""],
-        }
-    )
-    var_contract = {
-        "name": "prices",
-        "description": "Variable with FK to a flexible dimension",
-        "title": "Prices",
-        "tableschema": {
-            "fields": [
-                {"name": "currency", "type": "string"},
-                {"name": "value", "type": "number"},
-            ],
-            "foreignKeys": [
-                {
-                    "fields": ["currency"],
-                    "reference": {"resource": "dim_currency", "fields": ["code"]},
-                }
-            ],
-        },
-    }
-    var_data = pd.DataFrame({"currency": ["EUR", "USD"], "value": [1.0, 1.1]})
-
-    def test_level_aggregation_raises(self, variable_with_flex_dim: CrossDataVariable):
-        with pytest.raises(TypeError, match="Level-based aggregation"):
-            variable_with_flex_dim._get_aggregation_mapping({"currency": 0})
-
-    def test_ids_aggregation_raises(self, variable_with_flex_dim: CrossDataVariable):
-        with pytest.raises(TypeError, match="ID-based aggregation"):
-            variable_with_flex_dim._get_aggregation_mapping({"currency": ["EUR"]})
+)
+flex_var_contract = {
+    "name": "prices",
+    "description": "Variable with FK to a flexible dimension",
+    "title": "Prices",
+    "tableschema": {
+        "fields": [
+            {"name": "currency", "type": "string"},
+            {"name": "value", "type": "number"},
+        ],
+        "foreignKeys": [
+            {
+                "fields": ["currency"],
+                "reference": {"resource": "dim_currency", "fields": ["code"]},
+            }
+        ],
+    },
+}
+flex_var_data = pd.DataFrame({"currency": ["EUR", "USD"], "value": [1.0, 1.1]})
 
 
 @pytest.fixture
@@ -424,14 +416,21 @@ def variable_with_flex_dim(make_contract_resource) -> CrossDataVariable:
         CrossDataVariable: The `prices` variable, with the flexible `dim_currency`
             attached to `currency`.
     """
-    flex = TestAggregationOnFlexibleDimension
-    cr_dim = make_contract_resource(
-        data=flex.flex_dim_data, contract_dict=flex.flex_dim_contract
-    )
-    cr_var = make_contract_resource(data=flex.var_data, contract_dict=flex.var_contract)
+    cr_dim = make_contract_resource(data=flex_dim_data, contract_dict=flex_dim_contract)
+    cr_var = make_contract_resource(data=flex_var_data, contract_dict=flex_var_contract)
     var = CrossDataVariable(contract_resource=cr_var)
     var.add_dimension(CrossFlexibleDimension(contract_resource=cr_dim))
     return var
+
+
+class TestAggregationOnFlexibleDimension:
+    def test_level_aggregation_raises(self, variable_with_flex_dim: CrossDataVariable):
+        with pytest.raises(TypeError, match="Level-based aggregation"):
+            variable_with_flex_dim._get_aggregation_mapping({"currency": 0})
+
+    def test_ids_aggregation_raises(self, variable_with_flex_dim: CrossDataVariable):
+        with pytest.raises(TypeError, match="ID-based aggregation"):
+            variable_with_flex_dim._get_aggregation_mapping({"currency": ["EUR"]})
 
 
 class TestGetDataUseTitles:
