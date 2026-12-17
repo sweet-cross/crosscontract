@@ -1,4 +1,3 @@
-import warnings
 from typing import Any, Self
 
 import pandas as pd
@@ -35,33 +34,14 @@ class CrossDataVariable(CrossBaseVariable):
     def __init__(
         self,
         contract_resource: ContractResource,
-        filters: dict[str, Any] | None = None,
     ):
         """Initialize the data variable from a fetched contract.
 
         Args:
             contract_resource (ContractResource): The contract as fetched from
                 the CROSS platform.
-            filters (dict[str, Any] | None, optional): **Deprecated**, and to be
-                removed in a future release: filter at read time with
-                `get_data(filters=...)` instead. Filters applied when the data
-                is fetched; they narrow every later `get_data` call, including
-                its aggregations. Passing them emits a `FutureWarning`.
-                Defaults to `None`.
         """
-        if filters is not None:
-            warnings.warn(
-                "The 'filters' argument is deprecated and will be removed in a "
-                "future release. It is applied server-side and cached, so it "
-                "silently narrows every later get_data() call, including "
-                "aggregations. Filter at read time instead: "
-                "var.get_data(filters={'col': [values]}).",
-                FutureWarning,
-                stacklevel=2,
-            )
-
         super().__init__(contract_resource=contract_resource)
-        self._filters = filters
         # a dictionary with the references for each dimension, keyed by the name
         # of the column referring to the dimension (i.e. the foreign key column name)
         self._dimensions: dict[str, CrossBaseDimension] = {}
@@ -71,7 +51,6 @@ class CrossDataVariable(CrossBaseVariable):
         cls,
         client: CrossClient,
         contract_name: str,
-        filters: dict[str, Any] | None = None,
     ) -> Self:
         """Build the data variable from a contract fetched through a client.
 
@@ -81,8 +60,6 @@ class CrossDataVariable(CrossBaseVariable):
         Args:
             client (CrossClient): The client to fetch the contract with.
             contract_name (str): The name of the contract.
-            filters (dict[str, Any] | None, optional): **Deprecated**, as in
-                `__init__`. Defaults to `None`.
 
         Returns:
             Self: The data variable.
@@ -93,15 +70,15 @@ class CrossDataVariable(CrossBaseVariable):
                 `contract_name`.
         """
         cr = client.contracts.get(contract_name)
-        return cls(contract_resource=cr, filters=filters)
+        return cls(contract_resource=cr)
 
     def __repr__(self) -> str:
-        """Describe the variable by its name and fetch filters.
+        """Describe the variable by its name.
 
         Returns:
-            str: `CrossDataVariable(name=..., filters=...)`.
+            str: `CrossDataVariable(name=...)`.
         """
-        return f"CrossDataVariable(name={self.name}, filters={self._filters})"
+        return f"CrossDataVariable(name={self.name})"
 
     @property
     def dimensions(self) -> dict[str, CrossBaseDimension]:
@@ -156,19 +133,6 @@ class CrossDataVariable(CrossBaseVariable):
                     f"'{item.name}'."
                 )
             self._dimensions[ref_column] = item
-
-    def _fetch_data(self) -> pd.DataFrame:
-        """Fetch the data of the variable, narrowed by its fetch filters.
-
-        Returns:
-            pd.DataFrame: The data of the contract.
-
-        Raises:
-            CrossClientError: If the request to the platform fails.
-        """
-        filters = self._filters
-        df = self.contract_resource.get_data(filters=filters)
-        return df
 
     @staticmethod
     def _get_filter_mask(df: pd.DataFrame, **filters: list[Any] | None) -> pd.Series:
