@@ -206,6 +206,11 @@ _Avoid_: entry, element, category value
 The depth of a **Member** in a hierarchical **Dimension**, 0 at the top; a member at level
 N has its parent at level N−1.
 
+**Branch**:
+A **Member** of a hierarchical **Dimension** together with all its descendants, at every
+**Level** below it.
+_Avoid_: subtree, descendants (they exclude the member itself)
+
 **"other" entry**:
 The catch-all **Member** each sibling group of a hierarchical **Dimension** carries,
 `other` among the roots and `<parent_id>_other` below, so uncategorised data has a home.

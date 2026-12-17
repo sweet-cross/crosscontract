@@ -88,8 +88,10 @@ class TestFetchData:
 
         assert out_var is var
         pd.testing.assert_frame_equal(out_df, df)
-        # bare spec → empty filters/aggregation collapse to None
-        var.get_data.assert_called_once_with(filters=None, aggregation=None)
+        # bare spec → empty filters/branches/aggregation collapse to None
+        var.get_data.assert_called_once_with(
+            filters=None, branches=None, aggregation=None
+        )
 
     def test_non_data_variable_uses_data_attr(self):
         df = pd.DataFrame({"a": [1]})

@@ -260,7 +260,7 @@ class TestAggregate:
 
 
 class TestGetAggregationMapping:
-    """Tests for _get_aggregation_mapping and _get_level_mapping."""
+    """Tests for _get_aggregation_mapping."""
 
     # --- int (level-based) ---
 
@@ -353,79 +353,85 @@ class TestGetAggregationMapping:
     ) -> None:
         """A `keep` that adds no target maps the same as the bare `level`.
 
-        The two forms reach different branches (plain level-mapping vs. the
-        id-based combine path), but must agree. `FetchSpec.get_data_kwargs`
-        relies on this for an empty `keep`: it drops it so a bare
-        `LevelKeepSpec` round-trips to `{"level": N}` and takes the plain
-        branch.
+        The dict form and the bare `int` level must agree.
         """
         with_keep = data_variable_with_dim._get_aggregation_mapping({"region": spec})
         plain = data_variable_with_dim._get_aggregation_mapping({"region": level})
         assert with_keep["region"] == plain["region"]
 
 
+# ---------------------------------------------------------------------------
+# A variable whose only dimension is a flexible one
+# ---------------------------------------------------------------------------
+flex_dim_contract = {
+    "name": "dim_currency",
+    "description": "Flexible (non-hierarchical) dimension",
+    "title": "Currency",
+    "contract_type": "FlexibleDimension",
+    "tableschema": {
+        "primaryKey": ["code"],
+        "fields": [
+            {"name": "code", "type": "string"},
+            {"name": "label", "type": "string"},
+            {"name": "description", "type": "string"},
+        ],
+    },
+}
+flex_dim_data = pd.DataFrame(
+    {
+        "code": ["EUR", "USD"],
+        "label": ["Euro", "US Dollar"],
+        "description": ["", ""],
+    }
+)
+flex_var_contract = {
+    "name": "prices",
+    "description": "Variable with FK to a flexible dimension",
+    "title": "Prices",
+    "tableschema": {
+        "fields": [
+            {"name": "currency", "type": "string"},
+            {"name": "value", "type": "number"},
+        ],
+        "foreignKeys": [
+            {
+                "fields": ["currency"],
+                "reference": {"resource": "dim_currency", "fields": ["code"]},
+            }
+        ],
+    },
+}
+flex_var_data = pd.DataFrame({"currency": ["EUR", "USD"], "value": [1.0, 1.1]})
+
+
+@pytest.fixture
+def variable_with_flex_dim(make_contract_resource) -> CrossDataVariable:
+    """Provide a variable whose only dimension is a flexible one.
+
+    Returns:
+        CrossDataVariable: The `prices` variable, with the flexible `dim_currency`
+            attached to `currency`.
+    """
+    cr_dim = make_contract_resource(data=flex_dim_data, contract_dict=flex_dim_contract)
+    cr_var = make_contract_resource(data=flex_var_data, contract_dict=flex_var_contract)
+    var = CrossDataVariable(contract_resource=cr_var)
+    var.add_dimension(CrossFlexibleDimension(contract_resource=cr_dim))
+    return var
+
+
 class TestAggregationOnFlexibleDimension:
-    """Hierarchical aggregation must reject FlexibleDimension FK targets."""
-
-    flex_dim_contract = {
-        "name": "dim_currency",
-        "description": "Flexible (non-hierarchical) dimension",
-        "title": "Currency",
-        "contract_type": "FlexibleDimension",
-        "tableschema": {
-            "primaryKey": ["code"],
-            "fields": [
-                {"name": "code", "type": "string"},
-                {"name": "label", "type": "string"},
-                {"name": "description", "type": "string"},
-            ],
-        },
-    }
-    flex_dim_data = pd.DataFrame(
-        {
-            "code": ["EUR", "USD"],
-            "label": ["Euro", "US Dollar"],
-            "description": ["", ""],
-        }
-    )
-    var_contract = {
-        "name": "prices",
-        "description": "Variable with FK to a flexible dimension",
-        "title": "Prices",
-        "tableschema": {
-            "fields": [
-                {"name": "currency", "type": "string"},
-                {"name": "value", "type": "number"},
-            ],
-            "foreignKeys": [
-                {
-                    "fields": ["currency"],
-                    "reference": {"resource": "dim_currency", "fields": ["code"]},
-                }
-            ],
-        },
-    }
-    var_data = pd.DataFrame({"currency": ["EUR", "USD"], "value": [1.0, 1.1]})
-
-    @pytest.fixture
-    def variable_with_flex_dim(self, make_contract_resource) -> CrossDataVariable:
-        cr_dim = make_contract_resource(
-            data=self.flex_dim_data, contract_dict=self.flex_dim_contract
-        )
-        flex_dim = CrossFlexibleDimension(contract_resource=cr_dim)
-        cr_var = make_contract_resource(
-            data=self.var_data, contract_dict=self.var_contract
-        )
-        var = CrossDataVariable(contract_resource=cr_var)
-        var.add_dimension(flex_dim)
-        return var
-
-    def test_level_aggregation_raises(self, variable_with_flex_dim: CrossDataVariable):
-        with pytest.raises(TypeError, match="Level-based aggregation"):
+    def test_level_aggregation_raises(
+        self, variable_with_flex_dim: CrossDataVariable
+    ) -> None:
+        """A level aggregation on a flexible dimension raises, naming the column."""
+        with pytest.raises(TypeError, match="currency"):
             variable_with_flex_dim._get_aggregation_mapping({"currency": 0})
 
-    def test_ids_aggregation_raises(self, variable_with_flex_dim: CrossDataVariable):
-        with pytest.raises(TypeError, match="ID-based aggregation"):
+    def test_ids_aggregation_raises(
+        self, variable_with_flex_dim: CrossDataVariable
+    ) -> None:
+        """An ID aggregation on a flexible dimension raises, naming the column."""
+        with pytest.raises(TypeError, match="currency"):
             variable_with_flex_dim._get_aggregation_mapping({"currency": ["EUR"]})
 
 
@@ -537,3 +543,154 @@ class TestGetDataWithAggregation:
         )
         assert list(df.columns) == ["region", "value"]
         assert (df["region"] == "total").all()
+
+
+# ---------------------------------------------------------------------------
+# Branches: two columns referencing the region dimension, rows at every level.
+# Values are powers of two, so a sum identifies the rows it includes.
+# ---------------------------------------------------------------------------
+branch_var_contract = {
+    "name": "flows",
+    "description": "Flows between regions",
+    "title": "Flows",
+    "tableschema": {
+        "fields": [
+            {"name": "origin", "type": "string"},
+            {"name": "destination", "type": "string"},
+            {"name": "year", "type": "string"},
+            {"name": "value", "type": "number"},
+        ],
+        "foreignKeys": [
+            {
+                "fields": ["origin"],
+                "reference": {"resource": "dim_region", "fields": ["id"]},
+            },
+            {
+                "fields": ["destination"],
+                "reference": {"resource": "dim_region", "fields": ["id"]},
+            },
+        ],
+    },
+}
+
+branch_var_data = pd.DataFrame(
+    {
+        "origin": ["cat_a", "leaf_1", "leaf_2", "leaf_3", "cat_b", "leaf_1", "total"],
+        "destination": [
+            "leaf_3",
+            "leaf_3",
+            "cat_b",
+            "leaf_1",
+            "cat_a",
+            "leaf_1",
+            "total",
+        ],
+        "year": ["2024", "2024", "2024", "2024", "2025", "2025", "2025"],
+        "value": [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0],
+    }
+)
+
+
+class TestGetDataWithBranches:
+    @pytest.fixture
+    def branch_variable(self, make_contract_resource, dimension) -> CrossDataVariable:
+        """Provide a variable with the region dimension on two columns.
+
+        Returns:
+            CrossDataVariable: The `flows` variable, with `dim_region` attached
+                to `origin` and `destination`.
+        """
+        cr = make_contract_resource(
+            data=branch_var_data, contract_dict=branch_var_contract
+        )
+        var = CrossDataVariable(contract_resource=cr)
+        var.add_dimension(dimension)
+        return var
+
+    def test_several_members_keep_union_with_each_row_once(
+        self, branch_variable: CrossDataVariable
+    ) -> None:
+        """Each member keeps its own rows and those below it; overlaps repeat no row."""
+        df = branch_variable.get_data(branches={"origin": ["cat_a", "leaf_1", "cat_b"]})
+        assert sorted(df["value"]) == [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
+
+    def test_branch_keeps_every_level_below_the_member(
+        self, branch_variable: CrossDataVariable
+    ) -> None:
+        """The member, its children and its grandchildren are all kept."""
+        df = branch_variable.get_data(branches={"origin": ["total"]})
+        assert sorted(df["value"]) == [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0]
+
+    def test_branches_on_several_columns_combine_with_and(
+        self, branch_variable: CrossDataVariable
+    ) -> None:
+        """Only rows inside the branch of every named column are kept."""
+        df = branch_variable.get_data(
+            branches={"origin": ["cat_a"], "destination": ["cat_b"]}
+        )
+        assert sorted(df["value"]) == [1.0, 2.0, 4.0]
+
+    @pytest.mark.parametrize(
+        ("filters", "expected"),
+        [
+            ({"year": ["2025"]}, [32.0]),
+            ({"origin": ["leaf_1", "leaf_3"]}, [2.0, 32.0]),
+        ],
+        ids=["other-column", "same-column"],
+    )
+    def test_branches_combine_with_filters_by_and(
+        self,
+        branch_variable: CrossDataVariable,
+        filters: dict[str, list[str]],
+        expected: list[float],
+    ) -> None:
+        """Branches and filters keep only rows that pass both."""
+        df = branch_variable.get_data(filters=filters, branches={"origin": ["cat_a"]})
+        assert sorted(df["value"]) == expected
+
+    def test_branches_apply_before_aggregation(
+        self, branch_variable: CrossDataVariable
+    ) -> None:
+        """Only the branch's rows are rolled up, not the rows of the whole level."""
+        df = branch_variable.get_data(
+            branches={"origin": ["cat_a"]},
+            aggregation={"origin": 0, "destination": 0},
+        )
+        assert set(df["origin"]) == {"total"}
+        assert df.sort_values("year")[["year", "value"]].values.tolist() == [
+            ["2024", 7.0],
+            ["2025", 32.0],
+        ]
+
+    def test_empty_branches_leave_data_unchanged(
+        self, branch_variable: CrossDataVariable
+    ) -> None:
+        """Empty branches return every row."""
+        df = branch_variable.get_data(branches={})
+        pd.testing.assert_frame_equal(df, branch_var_data)
+
+    @pytest.mark.parametrize(
+        ("branches", "error", "match"),
+        [
+            ({"year": ["2024"]}, KeyError, "year"),
+            ({"origin": ["cat_a", "nope"]}, ValueError, "nope"),
+        ],
+        ids=["column-without-dimension", "unknown-member"],
+    )
+    def test_invalid_branch_raises(
+        self,
+        branch_variable: CrossDataVariable,
+        branches: dict[str, list[str]],
+        error: type[Exception],
+        match: str,
+    ) -> None:
+        """A column without a dimension or a member not in it raises, naming it."""
+        with pytest.raises(error, match=match):
+            branch_variable.get_data(branches=branches)
+
+    def test_branch_on_flexible_dimension_raises(
+        self, variable_with_flex_dim: CrossDataVariable
+    ) -> None:
+        """A branch on a column with a flexible dimension raises, naming the column."""
+        with pytest.raises(TypeError, match="currency"):
+            variable_with_flex_dim.get_data(branches={"currency": ["EUR"]})
