@@ -11,13 +11,13 @@ docs site.
 
 This repo uses a two-branch flow:
 
-- **`main`** — public release branch. Every push to `main` publishes the package to PyPI (gated by a manual approval on the `pypi` GitHub Environment) and deploys the docs.
-- **`dev`** — integration branch and the GitHub default branch. Versioning happens here: every push runs [`python-semantic-release`](https://python-semantic-release.readthedocs.io/), which inspects conventional-commit messages and creates a `vX.Y.Z` tag if a release is warranted.
+- **`main`** — public release branch, and the only branch that is versioned. Every release PR merged into `main` runs [`python-semantic-release`](https://python-semantic-release.readthedocs.io/) (PSR), which inspects the conventional-commit messages it brings in and creates one version commit and `vX.Y.Z` tag if a release is warranted. That tag is published to PyPI (gated by a manual approval on the `pypi` GitHub Environment) and the docs are deployed at it.
+- **`dev`** — integration branch and the GitHub default branch. It is not versioned: the version commits stay on `main`, so the version in `pyproject.toml` on `dev` is not the released one.
 
 ```
 feature/xyz ──(squash)──▶ dev ──(merge)──▶ main
-                          │                       │
-                       version tag             publish + docs
+                                                  │
+                                     version tag, publish + docs
 ```
 
 ## Workflow
@@ -31,8 +31,7 @@ feature/xyz ──(squash)──▶ dev ──(merge)──▶ main
     - `feat!: rename baz` or include `BREAKING CHANGE:` in the body (major bump)
     - `docs:`, `chore:`, `refactor:`, `test:`, `ci:`, `style:`, `perf:`, `revert:` (no version bump, but appears in changelog)
 3. CI runs the PR title lint and the test suite.
-4. **Squash-merge** the PR into `dev`. The PR title becomes the squash commit message — this is what PSR will analyze.
-5. On push to `dev`, `Release Dev Branch` runs the test suite, then PSR creates the version commit and tag if appropriate.
+4. **Squash-merge** the PR into `dev`. The PR title becomes the squash commit message — this is what PSR will analyze when the next release reaches `main`.
 
 ### Hotfixes
 
@@ -42,13 +41,13 @@ Hotfixes follow the same path as features: branch off `dev`, PR into `dev`, squa
 
 1. Open a PR from `dev` into `main`.
 2. CI runs the test suite as a final gate.
-3. **Merge commit** (no squash, no rebase). This carries over all dev commits and tags as-is.
-4. On push to `main`, `Release Main Branch` runs tests, then enters the `pypi` environment, which **pauses for manual approval**.
-5. After approval, the package is built from the latest tag and published to PyPI; docs deploy at the same ref.
+3. **Merge commit** (no squash, no rebase). This carries over the squashed dev commits that PSR reads; a squash would hide them behind the PR title and produce no release. The release PR's own title does not affect the version.
+4. On push to `main`, `Release Main Branch` runs tests, then PSR creates the version commit, tag and GitHub release.
+5. Publishing enters the `pypi` environment, which **pauses for manual approval**. After approval, the package is built from the new tag and published to PyPI; docs deploy at the same ref.
 
 ## Commits and conventional format
 
-The PR title is the source of truth — it becomes the squash commit on `dev` that PSR analyzes. Local commit messages on the feature branch don't need to be conventional.
+The PR title is the source of truth — it becomes the squash commit on `dev` that PSR analyzes once it reaches `main`. Local commit messages on the feature branch don't need to be conventional.
 
 Allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `ci`, `chore`, `revert`.
 
