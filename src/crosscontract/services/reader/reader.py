@@ -283,3 +283,16 @@ class CrossReader:
 
 class CrossRegistry(CrossReader):
     """The former name of `CrossReader`. Use `CrossReader` in new code."""
+
+    def __init__(
+        self,
+        username: str | None = None,
+        password: str | None = None,
+        client: CrossClient | None = None,
+    ):
+        warnings.warn(
+            "CrossRegistry is deprecated. Use CrossReader instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        super().__init__(username=username, password=password, client=client)
