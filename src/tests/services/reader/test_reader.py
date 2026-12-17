@@ -481,6 +481,32 @@ class TestAddVariableDeprecated:
         assert len(record) == 1
         assert reader.get_variable("simple_data") is var
 
+    def test_add_variable_overwrite_replaces_data_variable(
+        self, reader: CrossReader
+    ) -> None:
+        """`overwrite=True` replaces a loaded data variable with a new one."""
+        first = reader.get_variable("simple_data")
+        with pytest.warns(FutureWarning):
+            var = reader.add_variable("simple_data", overwrite=True)
+        assert var is not first
+        assert reader.get_variable("simple_data") is var
+
+    @pytest.mark.parametrize(
+        ("name", "overwrite", "match"),
+        [
+            ("simple_data", False, "already exists"),
+            ("dim_region", True, "Dimension.*cannot be overwritten"),
+        ],
+        ids=["loaded", "dimension"],
+    )
+    def test_add_variable_rejects_loaded_variable(
+        self, reader: CrossReader, name: str, overwrite: bool, match: str
+    ) -> None:
+        """`add_variable` keeps rejecting a loaded variable it may not replace."""
+        reader.get_variable(name)
+        with pytest.warns(FutureWarning), pytest.raises(ValueError, match=match):
+            reader.add_variable(name, overwrite=overwrite)
+
 
 class TestDunderMethods:
     def test_getattr_lazy_load(self, reader: CrossReader):

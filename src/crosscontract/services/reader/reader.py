@@ -200,35 +200,6 @@ class CrossReader:
             FutureWarning,
             stacklevel=2,
         )
-        return self._add_variable(name, overwrite)
-
-    def _add_variable(
-        self,
-        name: str,
-        overwrite: bool = False,
-    ) -> CrossDataVariable | CrossBaseDimension:
-        """Add a variable to the reader by fetching it from the CROSS platform.
-
-        A data variable is returned as a `CrossDataVariable`, with the dimensions
-        its foreign keys reference loaded as well and attached to it. A
-        `Dimension` contract is returned as a `CrossDimension`, a
-        `FlexibleDimension` contract as a `CrossFlexibleDimension`.
-
-        Args:
-            name (str): The name of the contract. The variable is accessible in
-                the reader under the same name.
-            overwrite (bool, optional): Whether to replace a data variable
-                already loaded under `name`. Defaults to `False`.
-
-        Returns:
-            CrossDataVariable | CrossBaseDimension: The loaded variable.
-
-        Raises:
-            ValueError: If a variable is already loaded under `name` and it is
-                a dimension or `overwrite` is `False`.
-            CrossClientError: If fetching a contract fails, e.g.
-                `ResourceNotFoundError` if no contract is stored under `name`.
-        """
         if name in self._variables:
             if isinstance(self._variables[name], CrossBaseDimension):
                 raise ValueError(
@@ -240,6 +211,29 @@ class CrossReader:
                     "Set overwrite=True to replace it."
                 )
 
+        return self._add_variable(name)
+
+    def _add_variable(self, name: str) -> CrossDataVariable | CrossBaseDimension:
+        """Fetch a variable from the CROSS platform and store it in the reader.
+
+        A data variable is returned as a `CrossDataVariable`, with the dimensions
+        its foreign keys reference loaded as well and attached to it. A
+        `Dimension` contract is returned as a `CrossDimension`, a
+        `FlexibleDimension` contract as a `CrossFlexibleDimension`. A variable
+        already stored under `name` is replaced; dimensions already loaded are
+        reused, not fetched again.
+
+        Args:
+            name (str): The name of the contract. The variable is accessible in
+                the reader under the same name.
+
+        Returns:
+            CrossDataVariable | CrossBaseDimension: The loaded variable.
+
+        Raises:
+            CrossClientError: If fetching a contract fails, e.g.
+                `ResourceNotFoundError` if no contract is stored under `name`.
+        """
         cr = self._client.contracts.get(name)
 
         if cr.is_dimension:
@@ -303,7 +297,7 @@ class CrossReader:
         if refresh or name not in self._variables:
             try:
                 # Auto-load the variable
-                self._add_variable(name, overwrite=refresh)
+                self._add_variable(name)
             except Exception as e:
                 # Chain the exception using 'from e' so the user can see
                 # IF it was a network/auth error from the client!
