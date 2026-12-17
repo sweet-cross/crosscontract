@@ -5,7 +5,7 @@ from .contracts.submission import SubmissionContract
 from .crossclient import CrossClient
 from .services import CrossReader, CrossRegistry, CrossSubmitter
 
-__version__ = "0.46.0"
+__version__ = "0.48.0"
 
 __all__ = [
     "CrossClient",

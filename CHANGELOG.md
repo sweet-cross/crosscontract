@@ -1,5 +1,100 @@
 # CHANGELOG
 
+## v0.48.0 (2026-12-17)
+
+### Features
+
+
+- **keep whole branches of a hierarchical dimension in get_data and release specs** ([`df1dcc2`](https://github.com/sweet-cross/crosscontract/commit/df1dcc234fd253dfc49e0858e06b0f53b06660e0))
+
+  ## Summary Closes #175. Until now, `get_data(filters=...)` could only match exact values, so keeping everything under a parent such as `thermal` meant listing all of its descendants by hand. This branch adds a `branches` argument to `CrossDataVariable.get_data`. It keeps each listed member together with every member below it, at any depth. The same option is added to the release spec's `FetchSpec`, so the issue's YAML case also works in a release. On the way, the checks for a hierarchical dimension are moved into one helper, which the aggregation code now uses too.
+
+  ## Changes
+  - **`CrossDataVariable.get_data(branches=...)`**:
+  - **Shape:** `dict[str, list[Any]]` keyed by column. It is added as the last parameter, so existing positional calls keep working.
+  - **What it keeps:** each listed member and its whole branch, through `CrossDimension.get_ancestor_map_by_ids`. The member's own rows are kept too.
+  - **Combining:** several branches in one column keep all of them. Branches on several columns, and `filters`, must all match.
+    - **Order:** branches apply after `filters` and before `aggregation`.
+  - **Errors:** `KeyError` for a column without an attached dimension, `TypeError` for a `FlexibleDimension`, `ValueError` for a listed member that is not in the dimension.
+  - **One check for hierarchical dimensions**:
+  - **New private helper `_get_hierarchical_dimension(col)`:** returns the column's `CrossDimension`, and raises the `KeyError` and `TypeError` above.
+  - **Mappings inlined:** `_get_level_mapping` and `_get_ids_mapping` are removed. `_get_aggregation_mapping` now calls the helper and `ancestor_maps` / `get_ancestor_map_by_ids` directly, with a comment on each branch. This also removes two uncovered defensive branches.
+  - **`level` paths merged:** the `{"level": N}` and `{"level": N, "keep": [...]}` forms share one path. Without `keep`, the targets are the level's members, which gives the same mapping as before. The `FetchSpec.get_data_kwargs` docstring no longer claims a separate level branch.
+  - **Error message:** a level or ID aggregation on a flexible dimension now raises the helper's `TypeError` ("Column 'x' references a CrossFlexibleDimension, which has no hierarchy.") instead of separate "Level-based" / "ID-based" messages. The exception type is unchanged.
+  - **`FetchSpec.branches`**: declared like `filters`. `get_data_kwargs` now returns `{"filters", "branches", "aggregation"}`, with an empty value becoming `None`. The release adapter (`package_creator/_resolve_resource.py`) splats these into `get_data`, so it picks up `branches` without changes. The spec stays declarative and does no platform check.
+  - **Docs**:
+  - The `get_data` docstring describes `branches` with the example `thermal → gas → gas_ccgt`, and its `Raises` section covers the new errors.
+  - `docs/reader/index.md` lists `branches` in the order of operations and gets a "Keeping branches of a dimension" section.
+  - `docs/release/index.md` mentions `branches` next to `filters` and `aggregation`, with a commented-out example in the spec YAML.
+  - `notebooks/reader_tutorial.ipynb` adds `branches` to the `get_data` overview and a "Keeping branches" section, whose cell was run and has stored output.
+  - **Glossary**: new term **Branch**: a member of a hierarchical dimension together with all its descendants.
+
+  ## Testing
+  - **New `TestGetDataWithBranches` (10 tests)**, on a variable with the region dimension attached to two columns:
+    - each branch keeps every level below the member;
+  - several branches in one column keep each row once, even when they overlap;
+  - branches on several columns, and branches with `filters` on the same or another column, must all match;
+    - branches apply before aggregation;
+    - empty `branches` change nothing;
+    - the `KeyError`, `ValueError` and `TypeError` cases.
+  - **Flexible-dimension tests**: the test data and the `variable_with_flex_dim` fixture moved to module level so the branch tests can share them. The two aggregation tests now match `"currency"` instead of the old "Level-based" / "ID-based" messages, and have a return annotation and a docstring. The docstring of `test_keep_equivalent_to_plain_level` no longer refers to the removed level branch.
+  - **`FetchSpec`**: new `test_branches_pass_through_beside_filters`. The exact-dict assertions in `test_fetch_spec.py` and the exact-call assertion in `test_resolve_resource.py` now include `branches=None`.
+  - **Runs**:
+  - On the final code: all of `test_data_variable.py` and `src/tests/contracts/fetching/` (69 tests) passed, and ruff check and format are clean on the changed files.
+  - `test_resolve_resource.py`'s changed test passed; the code it covers hasn't changed since.
+  - Full pytest suite and mypy: run by the author on the code before the last commit, reported green. The last commit changes only docstrings, test annotations and notebook outputs.
+
+  ## Notes for reviewer
+  - **An unknown branch member raises a `ValueError`**, whereas an unknown `filters` value silently returns an empty frame. This difference is on purpose: a branch ID must be a member of the dimension, and a typo, for example in a release spec, would otherwise look like "no data".
+  - **`branches` was chosen over a dict form inside `filters`**, so that `filters` (in `get_data` and in `FetchSpec`) keeps its plain `dict[str, list[Any]]` type and its exact-value meaning.
+  - **The merged `level` path relies on the strict tree (ADR 0001):** every member below level N has an ancestor at level N. The existing test that compares `{"level": N, "keep": []}` with `N` covers the equivalence.
+  - **The work packages are added and removed within the branch**, so `.ai-context/wps/` has no net change; only the glossary entry stays.
+
+  <!-- described-head: b890910f523488e83ebe80ff98cce520832b0e86 -->
+
+  ---------
+
+  Co-authored-by: Claude <noreply@anthropic.com>
+
+
+
+## v0.47.0 (2026-12-17)
+
+### Features
+
+
+- **remove construction-time filters from CrossDataVariable** ([`0dedf5d`](https://github.com/sweet-cross/crosscontract/commit/0dedf5d1941d862a8e00352416fc16151777ebc2))
+
+  ## Summary Removes the deprecated construction-time `filters` argument from `CrossDataVariable` and `CrossReader.add_variable`, so `get_data(filters=...)` is the only way to filter in the reader. The old argument was applied server-side and kept in the cached data, so it silently narrowed every later `get_data` call. That includes aggregations, whose totals then looked complete but covered only the filtered rows. Closes #77. The usage check that #77 required has been done: crossplots, the last first-party caller, pins crosscontract 0.43.0 in its lock file and has already moved to `get_data(filters=...)` on its fix branch.
+
+  ## Changes
+  - `CrossDataVariable`: removed `filters` from `__init__` and `from_client`, and dropped `self._filters` and its `FutureWarning`. Removed the `_fetch_data` override, so the base class's unfiltered fetch is used. `__repr__` now shows only the name: `CrossDataVariable(name=...)`.
+  - `CrossReader.add_variable`: removed the `filters` parameter, the warning raised for dimension contracts, and the pass-through to `CrossDataVariable`.
+  - `notebooks/reader_tutorial.ipynb`: the stored cell output now shows the new repr, without `filters=None`. This notebook is copied into the docs.
+  - Tests: deleted the tests for the old argument and its warnings. Rewrote the `repr` and `from_client` tests.
+  - Test consolidation in `test_data_variable.py` and `test_reader.py` (92 → 73 cases):
+  - removed the direct tests of private helpers (`_get_filter_mask`, `_aggregate`, `_relabel_column_with_title`) only where they repeat what the `get_data` tests already assert; helper tests with no `get_data` counterpart stay (`TestGetFilterMask`, `TestAggregate::test_does_not_mutate_input`, `TestAggregate::test_custom_value_col`)
+    - removed `get_data` aggregation tests that repeated the mapping tests
+  - merged the level and level/keep mapping tests into parametrized tests
+  - moved the keep tests that were misplaced in `TestAggregationOnFlexibleDimension`
+    - removed `TestInit::test_with_client` from `test_reader.py`
+  - kept `TestRelabelColumnWithTitle::test_non_fk_column_unchanged`, the only test that reaches the branch for a column without a dimension; `get_data` never passes such a column
+
+  ## Testing
+  - `uv run pytest` on `src/tests/services/reader/test_data_variable.py` and `src/tests/services/reader/test_reader.py` at this head: 73 passed.
+  - `ruff check` and `ruff format` are clean on the changed Python files. The pre-commit hooks passed on the second commit.
+  - The full suite was not run.
+
+  ## Notes for reviewer
+  - **Breaking change:** passing `filters` to `CrossDataVariable(...)`, `CrossDataVariable.from_client(...)` or `CrossReader.add_variable(...)` now raises `TypeError`. With `major_on_zero = false` this ships as a minor bump. The one known external caller that breaks is `cross2025_dashboard_draft`, which passes the filters as keyword arguments to `add_variable`.
+  - `CrossDataVariable.from_client` now does the same as the base-class method. It was kept for its docstring note that no dimensions are attached.
+  - The notebook output was edited by hand, not produced by re-running the notebook.
+  - Deprecating `add_variable` itself in favour of `get_variable` is a separate task, tracked in #187.
+
+  <!-- described-head: 0bfedfe17db2c2d7de3e0e63a0260ad677fe4c7e -->
+
+
+
 ## v0.46.0 (2026-12-17)
 
 ### Features

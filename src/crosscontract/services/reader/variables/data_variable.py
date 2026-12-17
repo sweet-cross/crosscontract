@@ -1,4 +1,3 @@
-import warnings
 from typing import Any, Self
 
 import pandas as pd
@@ -35,33 +34,14 @@ class CrossDataVariable(CrossBaseVariable):
     def __init__(
         self,
         contract_resource: ContractResource,
-        filters: dict[str, Any] | None = None,
     ):
         """Initialize the data variable from a fetched contract.
 
         Args:
             contract_resource (ContractResource): The contract as fetched from
                 the CROSS platform.
-            filters (dict[str, Any] | None, optional): **Deprecated**, and to be
-                removed in a future release: filter at read time with
-                `get_data(filters=...)` instead. Filters applied when the data
-                is fetched; they narrow every later `get_data` call, including
-                its aggregations. Passing them emits a `FutureWarning`.
-                Defaults to `None`.
         """
-        if filters is not None:
-            warnings.warn(
-                "The 'filters' argument is deprecated and will be removed in a "
-                "future release. It is applied server-side and cached, so it "
-                "silently narrows every later get_data() call, including "
-                "aggregations. Filter at read time instead: "
-                "var.get_data(filters={'col': [values]}).",
-                FutureWarning,
-                stacklevel=2,
-            )
-
         super().__init__(contract_resource=contract_resource)
-        self._filters = filters
         # a dictionary with the references for each dimension, keyed by the name
         # of the column referring to the dimension (i.e. the foreign key column name)
         self._dimensions: dict[str, CrossBaseDimension] = {}
@@ -71,7 +51,6 @@ class CrossDataVariable(CrossBaseVariable):
         cls,
         client: CrossClient,
         contract_name: str,
-        filters: dict[str, Any] | None = None,
     ) -> Self:
         """Build the data variable from a contract fetched through a client.
 
@@ -81,8 +60,6 @@ class CrossDataVariable(CrossBaseVariable):
         Args:
             client (CrossClient): The client to fetch the contract with.
             contract_name (str): The name of the contract.
-            filters (dict[str, Any] | None, optional): **Deprecated**, as in
-                `__init__`. Defaults to `None`.
 
         Returns:
             Self: The data variable.
@@ -93,15 +70,15 @@ class CrossDataVariable(CrossBaseVariable):
                 `contract_name`.
         """
         cr = client.contracts.get(contract_name)
-        return cls(contract_resource=cr, filters=filters)
+        return cls(contract_resource=cr)
 
     def __repr__(self) -> str:
-        """Describe the variable by its name and fetch filters.
+        """Describe the variable by its name.
 
         Returns:
-            str: `CrossDataVariable(name=..., filters=...)`.
+            str: `CrossDataVariable(name=...)`.
         """
-        return f"CrossDataVariable(name={self.name}, filters={self._filters})"
+        return f"CrossDataVariable(name={self.name})"
 
     @property
     def dimensions(self) -> dict[str, CrossBaseDimension]:
@@ -156,19 +133,6 @@ class CrossDataVariable(CrossBaseVariable):
                     f"'{item.name}'."
                 )
             self._dimensions[ref_column] = item
-
-    def _fetch_data(self) -> pd.DataFrame:
-        """Fetch the data of the variable, narrowed by its fetch filters.
-
-        Returns:
-            pd.DataFrame: The data of the contract.
-
-        Raises:
-            CrossClientError: If the request to the platform fails.
-        """
-        filters = self._filters
-        df = self.contract_resource.get_data(filters=filters)
-        return df
 
     @staticmethod
     def _get_filter_mask(df: pd.DataFrame, **filters: list[Any] | None) -> pd.Series:
@@ -263,75 +227,31 @@ class CrossDataVariable(CrossBaseVariable):
         )
         return df_out
 
-    def _get_level_mapping(self, col: str, level: int) -> dict[Any, Any]:
-        """Map every member of a column's dimension to its ancestor at a level.
+    def _get_hierarchical_dimension(self, col: str) -> CrossDimension:
+        """Get the hierarchical dimension attached to a column.
 
         Args:
             col (str): The column referencing the dimension.
-            level (int): The level to roll up to.
 
         Returns:
-            dict[Any, Any]: The mapping from each member's ID to its ancestor's
-                ID; empty for a level at or beyond the deepest one.
+            CrossDimension: The dimension attached to `col`.
 
         Raises:
             KeyError: If no dimension is attached to `col`.
             TypeError: If the dimension attached to `col` has no hierarchy.
-            CrossClientError: If fetching the dimension's data fails.
         """
-        dim = self.dimensions.get(col)
-
-        if dim is None:  # pragma: no cover
-            # defensive: already checked in _get_aggregation_mapping
+        dim = self._dimensions.get(col)
+        if dim is None:
             raise KeyError(
-                f"Aggregation specified for column '{col}', but it is not a "
-                "registered dimension foreign key. Available dimensions: "
-                f"{list(self.dimensions.keys())}"
+                f"Column '{col}' has no dimension attached. Available dimensions: "
+                f"{list(self._dimensions.keys())}"
             )
         if not isinstance(dim, CrossDimension):
             raise TypeError(
-                f"Level-based aggregation is only supported on hierarchical "
-                f"dimensions; column '{col}' references a "
-                f"{type(dim).__name__}."
+                f"Column '{col}' references a {type(dim).__name__}, which has no "
+                "hierarchy."
             )
-        dim_map = dim.ancestor_maps.get(level)
-        if dim_map is None:
-            return {}  # level beyond max depth, no aggregation
-        return dim_map
-
-    def _get_ids_mapping(self, col: str, target_ids: list[Any]) -> dict[Any, Any]:
-        """Map every member of a column's dimension to its nearest target member.
-
-        Args:
-            col (str): The column referencing the dimension.
-            target_ids (list[Any]): The IDs of the target members. A target maps
-                to itself; a member with no ancestor among the targets is left
-                out of the mapping.
-
-        Returns:
-            dict[Any, Any]: The mapping from each member's ID to the ID of its
-                nearest target.
-
-        Raises:
-            KeyError: If no dimension is attached to `col`.
-            TypeError: If the dimension attached to `col` has no hierarchy.
-            CrossClientError: If fetching the dimension's data fails.
-        """
-        if col not in self.dimensions:  # pragma: no cover
-            # defensive: already checked in _get_aggregation_mapping
-            raise KeyError(
-                f"Aggregation specified for column '{col}', but it is not a "
-                "registered dimension foreign key. Available dimensions: "
-                f"{list(self.dimensions.keys())}"
-            )
-        dim = self.dimensions[col]
-        if not isinstance(dim, CrossDimension):
-            raise TypeError(
-                f"ID-based aggregation is only supported on hierarchical "
-                f"dimensions; column '{col}' references a "
-                f"{type(dim).__name__}."
-            )
-        return dim.get_ancestor_map_by_ids(target_ids)
+        return dim
 
     def _get_aggregation_mapping(
         self,
@@ -366,41 +286,32 @@ class CrossDataVariable(CrossBaseVariable):
                     "registered dimension foreign key. Available dimensions: "
                     f"{list(self.dimensions.keys())}"
                 )
-            # aggregation to single hierarchical level
+            # roll every member up to its ancestor at that level; a level at
+            # or beyond the deepest one has no map and aggregates nothing
             if isinstance(spec, int):
-                dim_map = self._get_level_mapping(col, spec)
+                dim = self._get_hierarchical_dimension(col)
+                dim_map = dim.ancestor_maps.get(spec, {})
 
-            # aggregation to specified set of IDs
+            # map every member to its nearest ancestor among the given IDs
             elif isinstance(spec, list):
-                dim_map = self._get_ids_mapping(col, spec)
+                dim = self._get_hierarchical_dimension(col)
+                dim_map = dim.get_ancestor_map_by_ids(spec)
 
-            # aggregation to level with exceptions for sub-categories
+            # roll up to a level, except below the kept IDs
             elif isinstance(spec, dict) and spec.keys() & spec_keys:
-                if "keep" in spec and "level" not in spec:
+                if "level" not in spec:
                     raise ValueError(
                         f"Aggregation spec for '{col}' has 'keep' without "
                         "'level'. 'keep' is only valid together with 'level'. "
                         "If you want to specify IDs to aggregate to without using "
                         " levels, use a list of IDs as the specification instead."
                     )
-                elif "level" in spec and "keep" not in spec:
-                    # treat as regular level-based aggregation if no exceptions
-                    dim_map = self._get_level_mapping(col, spec["level"])
-                else:
-                    # aggregation to level with exceptions for sub-categories
-                    # combine the level-based mapping with the exceptions specified in
-                    # "keep" and use the id based mapping logic to map to the nearest
-                    # ancestor in the combined set of target IDs
-                    # 1. get the level-based mapping by id
-                    level_map = self._get_level_mapping(col, spec["level"])
-                    # 2. combine the level-based targets with the "keep" exceptions
-                    #    to get the full list of target IDs for id-based aggregation
-                    target_ids = list(
-                        set(level_map.values()) | set(spec.get("keep", []))
-                    )
-                    # 3. call the mapping logic for id-based aggregation with
-                    #    the combined target set
-                    dim_map = self._get_ids_mapping(col, target_ids)
+                dim = self._get_hierarchical_dimension(col)
+                level_map = dim.ancestor_maps.get(spec["level"], {})
+                # the level's members and the kept IDs are the targets, so
+                # members below a kept ID stop there
+                target_ids = set(level_map.values()) | set(spec.get("keep", []))
+                dim_map = dim.get_ancestor_map_by_ids(list(target_ids))
 
             elif isinstance(spec, dict):
                 dim_map = spec
@@ -423,11 +334,12 @@ class CrossDataVariable(CrossBaseVariable):
         aggregation: dict[str, int | list[Any] | dict[Any, Any]] | None = None,
         value_col: str = "value",
         agg_func: str = "sum",
+        branches: dict[str, list[Any]] | None = None,
     ) -> pd.DataFrame:
         """Get the data of the variable, optionally filtered, aggregated and labelled.
 
-        The arguments are applied in this order: `filters`, `aggregation`,
-        `use_titles`, `columns`.
+        The arguments are applied in this order: `filters`, `branches`,
+        `aggregation`, `use_titles`, `columns`.
 
         Args:
             filters (dict[str, list[Any]] | None, optional): The allowed values
@@ -459,22 +371,35 @@ class CrossDataVariable(CrossBaseVariable):
                 combine when aggregating. Defaults to `"value"`.
             agg_func (str, optional): The pandas aggregation function, e.g.
                 `"sum"` or `"mean"`. Defaults to `"sum"`.
+            branches (dict[str, list[Any]] | None, optional): The branches to
+                keep per column with a hierarchical `CrossDimension`. A branch
+                is a member together with every member below it: if `gas_ccgt`
+                is below `gas`, which is below `thermal`, the branch `thermal`
+                keeps the rows of all three. Several branches in one column keep
+                all of them; branches on several columns, and `filters`, must
+                all match. Defaults to `None`, which keeps every row.
 
         Returns:
             pd.DataFrame: The data, a copy.
 
         Raises:
             KeyError: If a filter or a selected column names a column the data
-                does not have, or an aggregation names a column without an
-                attached dimension.
+                does not have, or a branch or an aggregation names a column
+                without an attached dimension.
             TypeError: If an aggregation is not an `int`, `list` or `dict`, or
-                asks for a level or IDs on a dimension without a hierarchy.
-            ValueError: If an aggregation has `keep` without `level`.
+                a branch, level or IDs are asked of a dimension without a
+                hierarchy.
+            ValueError: If a branch names an ID that is not a member of the
+                column's dimension, or an aggregation has `keep` without
+                `level`.
             CrossClientError: If fetching the data of the variable or of a
                 dimension fails.
 
         Examples:
             ```python
+            # Keep "energy" and every member below it.
+            gdp.get_data(branches={"sector": ["energy"]})
+
             # Roll "sector" up to level 1 and sum the values.
             gdp.get_data(aggregation={"sector": 1})
 
@@ -489,6 +414,17 @@ class CrossDataVariable(CrossBaseVariable):
         if filters:
             mask = self._get_filter_mask(df, **filters)
             df = df[mask]
+
+        for col, ids in (branches or {}).items():
+            dim = self._get_hierarchical_dimension(col)
+            branch_map = dim.get_ancestor_map_by_ids(ids)
+            unknown = set(ids) - set(branch_map)
+            if unknown:
+                raise ValueError(
+                    f"Branches for column '{col}' name IDs that are not members of "
+                    f"its dimension: {sorted(unknown, key=str)}"
+                )
+            df = df[df[col].isin(list(branch_map))]
 
         if aggregation is not None:
             agg_mappings = self._get_aggregation_mapping(aggregation)

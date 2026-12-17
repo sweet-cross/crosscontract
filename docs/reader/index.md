@@ -59,9 +59,10 @@ with it and attached to the variable, so you never fetch them yourself.
 in this order:
 
 1. `filters` keeps only the rows whose columns hold one of the listed values.
-2. `aggregation` rolls dimension columns up and combines their values (see below).
-3. `use_titles=True` replaces the IDs in dimension columns with their labels.
-4. `columns` selects the columns to return.
+2. `branches` keeps only the rows inside the listed members' branches (see below).
+3. `aggregation` rolls dimension columns up and combines their values (see below).
+4. `use_titles=True` replaces the IDs in dimension columns with their labels.
+5. `columns` selects the columns to return.
 
 ```python
 gdp.get_data(
@@ -70,6 +71,31 @@ gdp.get_data(
     use_titles=True,
 )
 ```
+
+### Keeping branches of a dimension
+
+`branches` filters a column with a hierarchical `Dimension` by branch: a member
+together with every member below it. If `gas_ccgt` is below `gas`, which is below
+`thermal`, the branch `thermal` keeps the rows of all three.
+
+```python
+power = reader.power  # a variable with a "technology" column
+
+# Keep thermal, gas, gas_ccgt and every other member below thermal.
+power.get_data(branches={"technology": ["thermal"]})
+
+# The same branch, rolled up to level 3.
+power.get_data(
+    branches={"technology": ["thermal"]},
+    aggregation={"technology": 3},
+)
+```
+
+Several branches in one column keep all of them. Branches on several columns, and
+`filters`, must all match.
+
+A column without an attached dimension raises a `KeyError`, a `FlexibleDimension`
+a `TypeError`, and a listed ID that is not a member of the dimension a `ValueError`.
 
 ### Aggregating along a dimension
 

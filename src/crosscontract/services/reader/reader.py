@@ -1,5 +1,4 @@
 import warnings
-from typing import Any
 
 import pandas as pd
 
@@ -170,7 +169,6 @@ class CrossReader:
     def add_variable(
         self,
         name: str,
-        filters: dict[str, Any] | None = None,
         overwrite: bool = False,
     ) -> CrossDataVariable | CrossBaseDimension:
         """Add a variable to the reader by fetching it from the CROSS platform.
@@ -183,11 +181,6 @@ class CrossReader:
         Args:
             name (str): The name of the contract. The variable is accessible in
                 the reader under the same name.
-            filters (dict[str, Any] | None, optional): **Deprecated**, and to be
-                removed in a future release: filter at read time with
-                `get_data(filters=...)` instead. Filters applied when fetching
-                the data; ignored with a `FutureWarning` for a dimension
-                contract. Defaults to `None`.
             overwrite (bool, optional): Whether to replace a data variable
                 already loaded under `name`. Defaults to `False`.
 
@@ -214,15 +207,6 @@ class CrossReader:
         cr = self._client.contracts.get(name)
 
         if cr.is_dimension:
-            if filters is not None:
-                warnings.warn(
-                    "The 'filters' argument is deprecated and will be removed "
-                    "in a future release; it is ignored for dimension contract "
-                    f"'{name}'. Filter at read time instead: "
-                    f"reader['{name}'].get_data(filters={{'col': [values]}}).",
-                    FutureWarning,
-                    stacklevel=2,
-                )
             # Star schema: dimensions only self-reference, so there are no
             # external FKs to resolve here.
             wrapper_cls: type[CrossBaseDimension] = (
@@ -236,7 +220,7 @@ class CrossReader:
         # General / ValueVariable -> data variable; resolve FK targets directly.
         # Under the star schema, FK targets are always dimensions (which do not
         # have outgoing FKs), so a single-level walk is sufficient.
-        var = CrossDataVariable(cr, filters=filters)
+        var = CrossDataVariable(cr)
         self._variables[name] = var
 
         for fk in var.foreign_keys or []:
