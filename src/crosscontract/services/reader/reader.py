@@ -282,7 +282,10 @@ class CrossReader:
 
 
 class CrossRegistry(CrossReader):
-    """The former name of `CrossReader`. Use `CrossReader` in new code."""
+    """The former name of `CrossReader`. Use `CrossReader` in new code.
+
+    Deprecated: building a `CrossRegistry` emits a `FutureWarning`.
+    """
 
     def __init__(
         self,

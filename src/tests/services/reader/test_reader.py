@@ -382,16 +382,23 @@ class TestAddVariable:
         reader.add_variable(name)
         assert isinstance(reader._variables[name], wrapper_cls)
 
+    @pytest.mark.parametrize(
+        ("name", "dim_name", "fk_column", "wrapper_cls"),
+        [
+            ("my_data", "dim_region", "region", CrossDimension),
+            ("prices", "dim_currency", "currency", CrossFlexibleDimension),
+        ],
+        ids=["dimension", "flexible"],
+    )
     def test_add_data_variable_resolves_fk_dimensions(
-        self, reader: CrossReader, mock_client
+        self, reader: CrossReader, name, dim_name, fk_column, wrapper_cls
     ):
-        reader.add_variable("my_data")
-        # dim_region should have been auto-loaded
-        assert "dim_region" in reader._variables
-        assert isinstance(reader._variables["dim_region"], CrossDimension)
-        # and hydrated into the data variable
-        var = reader._variables["my_data"]
-        assert "region" in var.dimensions
+        """Loading a data variable loads its FK dimension and attaches it."""
+        reader.add_variable(name)
+        assert isinstance(reader._variables[dim_name], wrapper_cls)
+        assert (
+            reader._variables[name].dimensions[fk_column] is reader._variables[dim_name]
+        )
 
     def test_duplicate_raises(self, reader: CrossReader):
         reader.add_variable("simple_data")
