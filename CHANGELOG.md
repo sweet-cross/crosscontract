@@ -1,5 +1,42 @@
 # CHANGELOG
 
+## v0.47.0 (2026-12-17)
+
+### Features
+
+
+- **remove construction-time filters from CrossDataVariable** ([`0dedf5d`](https://github.com/sweet-cross/crosscontract/commit/0dedf5d1941d862a8e00352416fc16151777ebc2))
+
+  ## Summary Removes the deprecated construction-time `filters` argument from `CrossDataVariable` and `CrossReader.add_variable`, so `get_data(filters=...)` is the only way to filter in the reader. The old argument was applied server-side and kept in the cached data, so it silently narrowed every later `get_data` call. That includes aggregations, whose totals then looked complete but covered only the filtered rows. Closes #77. The usage check that #77 required has been done: crossplots, the last first-party caller, pins crosscontract 0.43.0 in its lock file and has already moved to `get_data(filters=...)` on its fix branch.
+
+  ## Changes
+  - `CrossDataVariable`: removed `filters` from `__init__` and `from_client`, and dropped `self._filters` and its `FutureWarning`. Removed the `_fetch_data` override, so the base class's unfiltered fetch is used. `__repr__` now shows only the name: `CrossDataVariable(name=...)`.
+  - `CrossReader.add_variable`: removed the `filters` parameter, the warning raised for dimension contracts, and the pass-through to `CrossDataVariable`.
+  - `notebooks/reader_tutorial.ipynb`: the stored cell output now shows the new repr, without `filters=None`. This notebook is copied into the docs.
+  - Tests: deleted the tests for the old argument and its warnings. Rewrote the `repr` and `from_client` tests.
+  - Test consolidation in `test_data_variable.py` and `test_reader.py` (92 → 73 cases):
+  - removed the direct tests of private helpers (`_get_filter_mask`, `_aggregate`, `_relabel_column_with_title`) only where they repeat what the `get_data` tests already assert; helper tests with no `get_data` counterpart stay (`TestGetFilterMask`, `TestAggregate::test_does_not_mutate_input`, `TestAggregate::test_custom_value_col`)
+    - removed `get_data` aggregation tests that repeated the mapping tests
+  - merged the level and level/keep mapping tests into parametrized tests
+  - moved the keep tests that were misplaced in `TestAggregationOnFlexibleDimension`
+    - removed `TestInit::test_with_client` from `test_reader.py`
+  - kept `TestRelabelColumnWithTitle::test_non_fk_column_unchanged`, the only test that reaches the branch for a column without a dimension; `get_data` never passes such a column
+
+  ## Testing
+  - `uv run pytest` on `src/tests/services/reader/test_data_variable.py` and `src/tests/services/reader/test_reader.py` at this head: 73 passed.
+  - `ruff check` and `ruff format` are clean on the changed Python files. The pre-commit hooks passed on the second commit.
+  - The full suite was not run.
+
+  ## Notes for reviewer
+  - **Breaking change:** passing `filters` to `CrossDataVariable(...)`, `CrossDataVariable.from_client(...)` or `CrossReader.add_variable(...)` now raises `TypeError`. With `major_on_zero = false` this ships as a minor bump. The one known external caller that breaks is `cross2025_dashboard_draft`, which passes the filters as keyword arguments to `add_variable`.
+  - `CrossDataVariable.from_client` now does the same as the base-class method. It was kept for its docstring note that no dimensions are attached.
+  - The notebook output was edited by hand, not produced by re-running the notebook.
+  - Deprecating `add_variable` itself in favour of `get_variable` is a separate task, tracked in #187.
+
+  <!-- described-head: 0bfedfe17db2c2d7de3e0e63a0260ad677fe4c7e -->
+
+
+
 ## v0.46.0 (2026-12-17)
 
 ### Features
