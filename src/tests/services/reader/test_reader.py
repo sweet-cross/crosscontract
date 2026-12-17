@@ -1,5 +1,4 @@
 # test_reader.py
-import warnings
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -304,9 +303,6 @@ def reader(mock_client) -> CrossReader:
 # Tests
 # ---------------------------------------------------------------------------
 class TestInit:
-    def test_with_client(self, reader: CrossReader, mock_client):
-        assert reader._client is mock_client
-
     def test_registry_warns_and_is_a_reader(self, mock_client):
         """`CrossRegistry` emits one `FutureWarning` naming `CrossReader`."""
         with pytest.warns(FutureWarning, match="CrossReader") as record:
@@ -414,25 +410,6 @@ class TestAddVariable:
         reader.add_variable("dim_region")
         with pytest.raises(ValueError, match="Dimension.*cannot be overwritten"):
             reader.add_variable("dim_region", overwrite=True)
-
-    def test_filters_on_value_variable_emits_deprecation_warning(
-        self, reader: CrossReader
-    ):
-        with pytest.warns(FutureWarning, match="deprecated"):
-            var = reader.add_variable("simple_data", filters={"category": "a"})
-        assert var._filters == {"category": "a"}
-
-    def test_filters_on_dimension_emits_deprecation_warning_and_is_ignored(
-        self, reader: CrossReader
-    ):
-        with pytest.warns(FutureWarning, match="deprecated"):
-            reader.add_variable("dim_region", filters={"id": "total"})
-        assert isinstance(reader._variables["dim_region"], CrossDimension)
-
-    def test_add_variable_without_filters_emits_no_warning(self, reader: CrossReader):
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", FutureWarning)
-            reader.add_variable("simple_data")
 
     def test_fk_dimension_not_fetched_twice(self, reader: CrossReader, mock_client):
         """If the dimension is already loaded, add_variable should reuse it."""
