@@ -17,12 +17,12 @@ class CrossDataVariable(CrossBaseVariable):
     def get_data(
         self,
         filters: dict[str, list[Any]] | None = None,
-        branches: dict[str, list[Any]] | None = None,
         columns: list[str] | None = None,
         use_titles: bool = False,
         aggregation: dict[str, int | list[Any] | dict[Any, Any]] | None = None,
         value_col: str = "value",
         agg_func: str = "sum",
+        branches: dict[str, list[Any]] | None = None,
     ) -> pd.DataFrame:
         """Get the data of the variable, optionally filtered, aggregated and labelled."""
 ```

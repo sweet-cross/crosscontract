@@ -227,6 +227,32 @@ class CrossDataVariable(CrossBaseVariable):
         )
         return df_out
 
+    def _get_hierarchical_dimension(self, col: str) -> CrossDimension:
+        """Get the hierarchical dimension attached to a column.
+
+        Args:
+            col (str): The column referencing the dimension.
+
+        Returns:
+            CrossDimension: The dimension attached to `col`.
+
+        Raises:
+            KeyError: If no dimension is attached to `col`.
+            TypeError: If the dimension attached to `col` has no hierarchy.
+        """
+        dim = self._dimensions.get(col)
+        if dim is None:
+            raise KeyError(
+                f"Column '{col}' has no dimension attached. Available dimensions: "
+                f"{list(self._dimensions.keys())}"
+            )
+        if not isinstance(dim, CrossDimension):
+            raise TypeError(
+                f"Column '{col}' references a {type(dim).__name__}, which has no "
+                "hierarchy."
+            )
+        return dim
+
     def _get_level_mapping(self, col: str, level: int) -> dict[Any, Any]:
         """Map every member of a column's dimension to its ancestor at a level.
 
@@ -387,11 +413,12 @@ class CrossDataVariable(CrossBaseVariable):
         aggregation: dict[str, int | list[Any] | dict[Any, Any]] | None = None,
         value_col: str = "value",
         agg_func: str = "sum",
+        branches: dict[str, list[Any]] | None = None,
     ) -> pd.DataFrame:
         """Get the data of the variable, optionally filtered, aggregated and labelled.
 
-        The arguments are applied in this order: `filters`, `aggregation`,
-        `use_titles`, `columns`.
+        The arguments are applied in this order: `filters`, `branches`,
+        `aggregation`, `use_titles`, `columns`.
 
         Args:
             filters (dict[str, list[Any]] | None, optional): The allowed values
@@ -423,22 +450,35 @@ class CrossDataVariable(CrossBaseVariable):
                 combine when aggregating. Defaults to `"value"`.
             agg_func (str, optional): The pandas aggregation function, e.g.
                 `"sum"` or `"mean"`. Defaults to `"sum"`.
+            branches (dict[str, list[Any]] | None, optional): The branches to
+                keep per column with a hierarchical `CrossDimension`. A branch
+                is a member together with every member below it: if `gas_ccgt`
+                is below `gas`, which is below `thermal`, the branch `thermal`
+                keeps the rows of all three. Several branches in one column keep
+                all of them; branches on several columns, and `filters`, must
+                all match. Defaults to `None`, which keeps every row.
 
         Returns:
             pd.DataFrame: The data, a copy.
 
         Raises:
             KeyError: If a filter or a selected column names a column the data
-                does not have, or an aggregation names a column without an
-                attached dimension.
+                does not have, or a branch or an aggregation names a column
+                without an attached dimension.
             TypeError: If an aggregation is not an `int`, `list` or `dict`, or
-                asks for a level or IDs on a dimension without a hierarchy.
-            ValueError: If an aggregation has `keep` without `level`.
+                a branch, level or IDs are asked of a dimension without a
+                hierarchy.
+            ValueError: If a branch names an ID that is not a member of the
+                column's dimension, or an aggregation has `keep` without
+                `level`.
             CrossClientError: If fetching the data of the variable or of a
                 dimension fails.
 
         Examples:
             ```python
+            # Keep "energy" and every member below it.
+            gdp.get_data(branches={"sector": ["energy"]})
+
             # Roll "sector" up to level 1 and sum the values.
             gdp.get_data(aggregation={"sector": 1})
 
@@ -453,6 +493,17 @@ class CrossDataVariable(CrossBaseVariable):
         if filters:
             mask = self._get_filter_mask(df, **filters)
             df = df[mask]
+
+        for col, ids in (branches or {}).items():
+            dim = self._get_hierarchical_dimension(col)
+            branch_map = dim.get_ancestor_map_by_ids(ids)
+            unknown = set(ids) - set(branch_map)
+            if unknown:
+                raise ValueError(
+                    f"Branches for column '{col}' name IDs that are not members of "
+                    f"its dimension: {sorted(unknown, key=str)}"
+                )
+            df = df[df[col].isin(list(branch_map))]
 
         if aggregation is not None:
             agg_mappings = self._get_aggregation_mapping(aggregation)
