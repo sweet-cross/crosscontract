@@ -290,9 +290,26 @@ class CrossRegistry(CrossReader):
         password: str | None = None,
         client: CrossClient | None = None,
     ):
+        """Initialize the reader, warning that `CrossRegistry` is deprecated.
+
+        Args:
+            username (str | None, optional): The username or email to connect to
+                the CROSS platform. Ignored when `client` is given. Defaults to
+                `None`.
+            password (str | None, optional): The password to connect to the CROSS
+                platform. Ignored when `client` is given. Defaults to `None`.
+            client (CrossClient | None, optional): An existing client. When given
+                it is used as-is, otherwise a new one is built from `username`
+                and `password`. Defaults to `None`.
+
+        Raises:
+            ValueError: If no `client` is given and `username` or `password` is
+                missing.
+        """
         warnings.warn(
-            "CrossRegistry is deprecated. Use CrossReader instead.",
-            DeprecationWarning,
+            "CrossRegistry is deprecated and will be removed in a future release. "
+            "Use CrossReader instead.",
+            FutureWarning,
             stacklevel=2,
         )
         super().__init__(username=username, password=password, client=client)
